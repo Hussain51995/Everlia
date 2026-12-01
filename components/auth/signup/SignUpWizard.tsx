@@ -131,6 +131,33 @@ export function SignUpWizard() {
     router.refresh();
   };
 
+  const handleSignupCreated = (payload: {
+    requiresEmailConfirmation: boolean;
+    emailVerificationEnabled: boolean;
+    verificationLink: string | null;
+    session?: SessionPayload | null;
+  }) => {
+    if (payload.requiresEmailConfirmation) {
+      showVerificationPending(payload);
+      return;
+    }
+
+    if (payload.session) {
+      setSession(payload.session);
+      queryClient.setQueryData(authKeys.session(), payload.session);
+      finishAuthenticated("Account created", "You are signed in.");
+      return;
+    }
+
+    showToast({
+      tone: "success",
+      title: "Account created",
+      description: "You can sign in with your email and password.",
+    });
+    resetSignupWizard();
+    router.push("/sign-in");
+  };
+
   const signInExisting = async () => {
     const data = await apiClient<{ session: SessionPayload }>(
       "/api/auth/sign-in",
@@ -287,7 +314,7 @@ export function SignUpWizard() {
       }
 
       signUp.mutate(parsed.data, {
-        onSuccess: (data) => showVerificationPending(data),
+        onSuccess: (data) => handleSignupCreated(data),
         onError: (error) => {
           if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
             setAccountMode("existing");
@@ -327,9 +354,7 @@ export function SignUpWizard() {
           phone: accountValues.phone || undefined,
         },
         {
-          onSuccess: (data) => {
-            showVerificationPending(data);
-          },
+          onSuccess: (data) => handleSignupCreated(data),
           onError: (error) => {
             if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
               setAccountMode("existing");
@@ -372,7 +397,7 @@ export function SignUpWizard() {
               title: "Request submitted",
               description: `${data.organizationName} is pending review.`,
             });
-            showVerificationPending(data);
+            handleSignupCreated(data);
           },
           onError: (error) => {
             if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
@@ -414,7 +439,7 @@ export function SignUpWizard() {
               return;
             }
             signUp.mutate(parsed.data, {
-              onSuccess: (data) => showVerificationPending(data),
+              onSuccess: (data) => handleSignupCreated(data),
               onError: (error) => {
                 setFormError(
                   error instanceof ApiClientError

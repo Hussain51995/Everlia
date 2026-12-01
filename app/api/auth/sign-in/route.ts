@@ -6,6 +6,7 @@ import {
   validationError,
 } from "@/lib/api/response";
 import { getSessionPayload } from "@/lib/auth/session";
+import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/activate-memberships";
 import { signInSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 
@@ -19,13 +20,24 @@ export async function POST(request: Request) {
     }
 
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data: signInData, error } = await supabase.auth.signInWithPassword({
       email: parsed.data.email,
       password: parsed.data.password,
     });
 
     if (error) {
       return apiError(mapAuthError(error.message), 401);
+    }
+
+    const signedInUser = signInData.user;
+    if (signedInUser?.id && signedInUser.email_confirmed_at) {
+      try {
+        await activatePendingMembershipsForVerifiedUser({
+          userId: signedInUser.id,
+          userEmail: signedInUser.email ?? parsed.data.email,
+        });
+      } catch {
+      }
     }
 
     const session = await getSessionPayload();
