@@ -5,12 +5,12 @@ import {
   validationError,
 } from "@/lib/api/response";
 import { isEmailVerificationEnabled } from "@/lib/auth/config";
-import {
-  generateEmailVerificationLink,
-  resendVerificationEmail,
-} from "@/lib/auth/email-verification";
+import { resendVerificationEmail } from "@/lib/auth/email-verification";
+import { getSessionPayload } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { assertActiveOrganization } from "@/lib/auth/join-organization";
+import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/activate-memberships";
 import { signUpSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password,
-      email_confirm: false,
+      email_confirm: !emailVerificationEnabled,
       user_metadata: metadata,
     });
 
@@ -48,22 +48,46 @@ export async function POST(request: Request) {
       return apiError(mapAuthError(error.message), 400);
     }
 
-    let verificationLink: string | null = null;
-
     if (emailVerificationEnabled) {
       await resendVerificationEmail(email, firstName);
-    } else {
-      verificationLink = await generateEmailVerificationLink(email);
+      return apiSuccess({
+        user: data.user
+          ? { id: data.user.id, email: data.user.email ?? null }
+          : null,
+        session: null,
+        requiresEmailConfirmation: true,
+        emailVerificationEnabled,
+        verificationLink: null,
+      });
     }
+
+    if (data.user?.id) {
+      await activatePendingMembershipsForVerifiedUser({
+        userId: data.user.id,
+        userEmail: data.user.email ?? email,
+      });
+    }
+
+    const supabase = createClient();
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (signInError) {
+      return apiError(mapAuthError(signInError.message), 400);
+    }
+
+    const session = await getSessionPayload();
 
     return apiSuccess({
       user: data.user
         ? { id: data.user.id, email: data.user.email ?? null }
         : null,
-      session: null,
-      requiresEmailConfirmation: true,
+      session,
+      requiresEmailConfirmation: false,
       emailVerificationEnabled,
-      verificationLink,
+      verificationLink: null,
     });
   } catch (error) {
     return apiError(

@@ -1,20 +1,18 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmailVerificationEnabled } from "@/lib/auth/config";
-import {
-  generateEmailVerificationLink,
-  resendVerificationEmail,
-} from "@/lib/auth/email-verification";
+import { resendVerificationEmail } from "@/lib/auth/email-verification";
 import {
   slugifyOrganizationName,
   withSlugSuffix,
 } from "@/lib/auth/slugify";
+import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/activate-memberships";
 import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
 
 export type RegisterAccountResult = {
   user: { id: string; email: string | null } | null;
   organizationId: string;
   organizationName: string;
-  requiresEmailConfirmation: true;
+  requiresEmailConfirmation: boolean;
   emailVerificationEnabled: boolean;
   verificationLink: string | null;
   path: "independent" | "organization_request" | "join";
@@ -81,12 +79,13 @@ async function createAuthUser(params: {
   lastName: string;
   phone?: string;
   organizationId: string;
+  emailConfirm: boolean;
 }) {
   const admin = createAdminClient();
   const { data, error } = await admin.auth.admin.createUser({
     email: params.email,
     password: params.password,
-    email_confirm: false,
+    email_confirm: params.emailConfirm,
     user_metadata: {
       first_name: params.firstName,
       last_name: params.lastName,
@@ -121,13 +120,14 @@ async function elevateToOwner(params: {
 
 async function sendVerification(email: string, firstName: string) {
   const emailVerificationEnabled = isEmailVerificationEnabled();
-  let verificationLink: string | null = null;
   if (emailVerificationEnabled) {
     await resendVerificationEmail(email, firstName);
-  } else {
-    verificationLink = await generateEmailVerificationLink(email);
   }
-  return { emailVerificationEnabled, verificationLink };
+  return {
+    emailVerificationEnabled,
+    verificationLink: null as string | null,
+    requiresEmailConfirmation: emailVerificationEnabled,
+  };
 }
 
 export async function registerIndependentAccount(params: {
@@ -155,6 +155,8 @@ export async function registerIndependentAccount(params: {
     isActive: true,
   });
 
+  const emailVerificationEnabled = isEmailVerificationEnabled();
+
   let user;
   try {
     user = await createAuthUser({
@@ -164,6 +166,7 @@ export async function registerIndependentAccount(params: {
       lastName: params.lastName,
       phone: params.phone,
       organizationId: org.id,
+      emailConfirm: !emailVerificationEnabled,
     });
   } catch (error) {
     const admin = createAdminClient();
@@ -172,11 +175,22 @@ export async function registerIndependentAccount(params: {
   }
 
   if (user?.id) {
-    await elevateToOwner({ userId: user.id, organizationId: org.id });
+    await elevateToOwner({
+      userId: user.id,
+      organizationId: org.id,
+      status: emailVerificationEnabled ? "pending" : "active",
+    });
     await createAdminClient()
       .from("organizations")
       .update({ created_by: user.id })
       .eq("id", org.id);
+
+    if (!emailVerificationEnabled) {
+      await activatePendingMembershipsForVerifiedUser({
+        userId: user.id,
+        userEmail: user.email ?? params.email,
+      });
+    }
   }
 
   const verification = await sendVerification(
@@ -188,7 +202,7 @@ export async function registerIndependentAccount(params: {
     user: user ? { id: user.id, email: user.email ?? null } : null,
     organizationId: org.id,
     organizationName: org.name,
-    requiresEmailConfirmation: true,
+    requiresEmailConfirmation: verification.requiresEmailConfirmation,
     emailVerificationEnabled: verification.emailVerificationEnabled,
     verificationLink: verification.verificationLink,
     path: "independent",
@@ -221,6 +235,8 @@ export async function registerOrganizationRequestAccount(params: {
     isActive: false,
   });
 
+  const emailVerificationEnabled = isEmailVerificationEnabled();
+
   let user;
   try {
     user = await createAuthUser({
@@ -230,6 +246,7 @@ export async function registerOrganizationRequestAccount(params: {
       lastName: params.lastName,
       phone: params.phone,
       organizationId: org.id,
+      emailConfirm: !emailVerificationEnabled,
     });
   } catch (error) {
     const admin = createAdminClient();
@@ -238,6 +255,7 @@ export async function registerOrganizationRequestAccount(params: {
   }
 
   if (user?.id) {
+    // Org request workspaces stay pending until a platform admin approves.
     await elevateToOwner({ userId: user.id, organizationId: org.id });
     await createAdminClient()
       .from("organizations")
@@ -282,7 +300,7 @@ export async function registerOrganizationRequestAccount(params: {
     organizationId: org.id,
     organizationName: org.name,
     requestId: requestRow.id as string,
-    requiresEmailConfirmation: true,
+    requiresEmailConfirmation: verification.requiresEmailConfirmation,
     emailVerificationEnabled: verification.emailVerificationEnabled,
     verificationLink: verification.verificationLink,
     path: "organization_request",
