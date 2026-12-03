@@ -4,9 +4,8 @@ import type { SignupWizardStep } from "@/stores/auth-store";
 
 const STEPS: { step: SignupWizardStep; label: string }[] = [
   { step: 1, label: "Industry" },
-  { step: 2, label: "Email" },
-  { step: 3, label: "Organization" },
-  { step: 4, label: "Account" },
+  { step: 2, label: "Account" },
+  { step: 3, label: "Workspace" },
 ];
 
 export function SignupProgress({ current }: { current: SignupWizardStep }) {
@@ -20,7 +19,10 @@ export function SignupProgress({ current }: { current: SignupWizardStep }) {
           const rightComplete = current > item.step;
 
           return (
-            <li key={item.step} className="relative flex min-w-0 flex-1 flex-col items-center">
+            <li
+              key={item.step}
+              className="relative flex min-w-0 flex-1 flex-col items-center"
+            >
               <div className="relative flex h-7 w-full items-center justify-center">
                 {index > 0 ? (
                   <span

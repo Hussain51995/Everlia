@@ -30,8 +30,29 @@ export async function replaceCampaignCustomers(params: {
   organizationId: string;
   campaignId: string;
   customerIds: string[];
+  ownerId: string;
 }): Promise<void> {
-  const { supabase, organizationId, campaignId, customerIds } = params;
+  const { supabase, organizationId, campaignId, customerIds, ownerId } =
+    params;
+
+  if (customerIds.length > 0) {
+    const { data: owned, error: ownedError } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("created_by", ownerId)
+      .in("id", customerIds);
+
+    if (ownedError) throw new Error(ownedError.message);
+
+    const ownedSet = new Set((owned ?? []).map((row) => row.id as string));
+    const unauthorized = customerIds.filter((id) => !ownedSet.has(id));
+    if (unauthorized.length > 0) {
+      throw new Error(
+        "Campaigns may only enroll customers you own in this organization"
+      );
+    }
+  }
 
   const { data: existing, error: existingError } = await supabase
     .from("campaign_customers")

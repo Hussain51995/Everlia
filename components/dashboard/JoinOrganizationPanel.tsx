@@ -1,61 +1,105 @@
 "use client";
 
-import { useState } from "react";
-import {
-  useIndustries,
-  useJoinOrganization,
-  useOrganizations,
-} from "@/hooks/auth";
-import { ApiClientError } from "@/lib/api/client";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import { useToast } from "@/components/ui/Toast";
-import { AlertCircleIcon, BuildingIcon, CheckIcon } from "@/components/ui/Icons";
+import { ThemeLoader } from "@/components/ui/ThemeLoader";
+import {
+  AlertCircleIcon,
+  BuildingIcon,
+  SearchIcon,
+} from "@/components/ui/Icons";
+import { authKeys } from "@/hooks/auth/keys";
+import type { DiscoverableOrganization } from "@/lib/types/auth";
+import { joinPolicyLabel } from "@/components/auth/signup/shared";
+import { useAcceptInvitation } from "@/hooks/auth";
+
+type SearchResponse = {
+  organizations: DiscoverableOrganization[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  query: string;
+};
 
 export function JoinOrganizationPanel() {
   const { showToast } = useToast();
-  const industriesQuery = useIndustries();
-  const [industryId, setIndustryId] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
-  const organizationsQuery = useOrganizations(industryId || null);
-  const joinOrganization = useJoinOrganization();
+  const queryClient = useQueryClient();
+  const [input, setInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [offset, setOffset] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
+  const [invitationToken, setInvitationToken] = useState("");
+  const [showInvite, setShowInvite] = useState(false);
+  const acceptInvitation = useAcceptInvitation();
+  const limit = 10;
 
-  const handleJoin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setDebouncedQuery(input.trim());
+      setOffset(0);
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [input]);
 
-    if (!organizationId) {
-      setFormError("Select an organization to join");
-      return;
-    }
+  const searchQuery = useQuery({
+    queryKey: ["org-discovery-search", debouncedQuery, offset, limit],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        q: debouncedQuery,
+        limit: String(limit),
+        offset: String(offset),
+      });
+      return apiClient<SearchResponse>(
+        `/api/organizations/search?${params.toString()}`
+      );
+    },
+  });
 
-    joinOrganization.mutate(
-      { organizationId },
-      {
-        onSuccess: (data) => {
-          setOrganizationId("");
-          showToast({
-            tone: "success",
-            title: data.alreadyMember
-              ? `Already a member of ${data.organizationName}`
-              : `You joined ${data.organizationName}`,
-          });
-        },
-        onError: (error) => {
-          setFormError(
-            error instanceof ApiClientError
-              ? error.message
-              : "Failed to join organization"
-          );
-        },
-      }
-    );
-  };
+  const requestMembership = useMutation({
+    mutationFn: async (organizationId: string) =>
+      apiClient<{
+        activation: string;
+        organizationName: string;
+        message: string;
+      }>("/api/onboarding/request-membership", {
+        method: "POST",
+        body: { organizationId },
+      }),
+    onSuccess: async (data) => {
+      setFormError(null);
+      await queryClient.invalidateQueries({ queryKey: authKeys.session() });
+      showToast({
+        tone: data.activation === "pending" ? "info" : "success",
+        title:
+          data.activation === "pending"
+            ? "Join request submitted"
+            : `Joined ${data.organizationName}`,
+        description: data.message,
+      });
+    },
+    onError: (error) => {
+      setFormError(
+        error instanceof ApiClientError
+          ? error.message
+          : "Failed to request membership"
+      );
+    },
+  });
+
+  const organizations = searchQuery.data?.organizations ?? [];
+  const totalCount = searchQuery.data?.totalCount ?? 0;
+  const pageLabel = useMemo(() => {
+    if (totalCount === 0) return "0 results";
+    const start = offset + 1;
+    const end = Math.min(offset + organizations.length, totalCount);
+    return `${start}–${end} of ${totalCount}`;
+  }, [offset, organizations.length, totalCount]);
 
   return (
-    <form
-      onSubmit={handleJoin}
-      className="space-y-4 rounded-3xl border border-[#C4EBF2] bg-white p-5 shadow-sm"
-    >
+    <div className="space-y-4 rounded-3xl border border-[#C4EBF2] bg-white p-5 shadow-sm">
       {formError ? (
         <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700">
           <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
@@ -63,66 +107,188 @@ export function JoinOrganizationPanel() {
         </div>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1F3D]">
-            Industry
-          </label>
-          <select
-            value={industryId}
-            onChange={(e) => {
-              setIndustryId(e.target.value);
-              setOrganizationId("");
-            }}
-            className="mt-1 w-full rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] px-3 py-3 text-sm font-medium text-[#0B1F3D] outline-none focus:border-[#38B2D1] focus:bg-white"
-          >
-            <option value="">Select industry</option>
-            {(industriesQuery.data ?? []).map((industry) => (
-              <option key={industry.id} value={industry.id}>
-                {industry.name}
-              </option>
-            ))}
-          </select>
+      <div>
+        <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1F3D]">
+          Search organizations
+        </label>
+        <div className="relative mt-1">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#557393]">
+            <SearchIcon className="h-4 w-4" />
+          </span>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Search by organization name or city"
+            className="w-full rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] py-3 pl-9 pr-3 text-sm font-medium text-[#0B1F3D] outline-none focus:border-[#38B2D1] focus:bg-white"
+          />
         </div>
-        <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1F3D]">
-            Organization
-          </label>
-          <div className="relative mt-1">
-            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#557393]">
-              <BuildingIcon className="h-4 w-4" />
-            </span>
-            <select
-              value={organizationId}
-              onChange={(e) => setOrganizationId(e.target.value)}
-              disabled={!industryId}
-              className="w-full appearance-none rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] py-3 pl-10 pr-4 text-sm font-medium text-[#0B1F3D] outline-none focus:border-[#38B2D1] focus:bg-white disabled:opacity-60"
+        <p className="mt-1.5 text-[11px] text-[#557393]">
+          Personal and business email users can request to join. Domain is never
+          used for eligibility.
+        </p>
+      </div>
+
+      {searchQuery.isLoading ? (
+        <ThemeLoader label="Searching organizations…" className="py-8" />
+      ) : searchQuery.isError ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700">
+          {searchQuery.error instanceof ApiClientError
+            ? searchQuery.error.message
+            : "Unable to search organizations right now."}
+        </div>
+      ) : organizations.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#C4EBF2] bg-[#F0FAFC] px-4 py-8 text-center">
+          <BuildingIcon className="mx-auto h-8 w-8 text-[#38B2D1]" />
+          <p className="mt-2 text-sm font-semibold text-[#0B1F3D]">
+            No organizations found
+          </p>
+          <p className="mt-1 text-xs text-[#557393]">
+            Try another name, or create your own workspace instead.
+          </p>
+          <Link
+            href="/dashboard/create-workspace"
+            className="mt-3 inline-flex text-xs font-bold text-[#38B2D1] hover:underline"
+          >
+            Create your own organization →
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {organizations.map((org) => (
+            <div
+              key={org.id}
+              className="flex items-center gap-3 rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] px-3.5 py-3"
             >
-              <option value="">Select organization</option>
-              {(organizationsQuery.data ?? []).map((org) => (
-                <option key={org.id} value={org.id}>
+              <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-white">
+                {org.logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={org.logoUrl}
+                    alt=""
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <BuildingIcon className="h-5 w-5 text-[#38B2D1]" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-bold text-[#0B1F3D]">
                   {org.name}
-                </option>
-              ))}
-            </select>
-          </div>
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#557393]">
+                  {org.industryName}
+                  {org.publicCity ? ` · ${org.publicCity}` : ""}
+                  {` · ${joinPolicyLabel(org.joinPolicy)}`}
+                </div>
+                {org.publicDescription ? (
+                  <p className="mt-1 line-clamp-2 text-[11px] text-[#557393]">
+                    {org.publicDescription}
+                  </p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                disabled={requestMembership.isPending}
+                onClick={() => requestMembership.mutate(org.id)}
+                className="shrink-0 rounded-xl bg-[#38B2D1] px-3 py-2 text-xs font-bold text-white hover:bg-[#43c5e6] disabled:opacity-60"
+              >
+                Request to join
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span className="text-[11px] font-medium text-[#557393]">{pageLabel}</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={offset === 0 || searchQuery.isFetching}
+            onClick={() => setOffset((value) => Math.max(0, value - limit))}
+            className="rounded-xl border border-[#C4EBF2] px-3 py-1.5 text-xs font-bold text-[#0B1F3D] disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={
+              offset + limit >= totalCount || searchQuery.isFetching || totalCount === 0
+            }
+            onClick={() => setOffset((value) => value + limit)}
+            className="rounded-xl border border-[#C4EBF2] px-3 py-1.5 text-xs font-bold text-[#0B1F3D] disabled:opacity-40"
+          >
+            Next
+          </button>
         </div>
       </div>
 
-      <button
-        type="submit"
-        disabled={joinOrganization.isPending}
-        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl bg-[#38B2D1] px-5 text-sm font-bold text-white shadow-md transition-all hover:bg-[#2ca0be] disabled:opacity-70"
-      >
-        {joinOrganization.isPending ? (
-          "Joining…"
-        ) : (
-          <>
-            <CheckIcon className="h-4 w-4" />
-            Join organization
-          </>
-        )}
-      </button>
-    </form>
+      <div className="border-t border-[#C4EBF2] pt-4">
+        <button
+          type="button"
+          onClick={() => setShowInvite((value) => !value)}
+          className="text-xs font-bold text-[#38B2D1] hover:underline"
+        >
+          {showInvite ? "Hide invitation entry" : "I have an invitation token"}
+        </button>
+        {showInvite ? (
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <input
+              value={invitationToken}
+              onChange={(e) => setInvitationToken(e.target.value)}
+              placeholder="Paste invitation token"
+              className="w-full rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] px-3 py-2.5 text-sm font-medium text-[#0B1F3D] outline-none focus:border-[#38B2D1] focus:bg-white"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              disabled={
+                acceptInvitation.isPending || !invitationToken.trim()
+              }
+              onClick={() => {
+                setFormError(null);
+                acceptInvitation.mutate(
+                  { invitationToken: invitationToken.trim() },
+                  {
+                    onSuccess: async (data) => {
+                      await queryClient.invalidateQueries({
+                        queryKey: authKeys.session(),
+                      });
+                      showToast({
+                        tone: "success",
+                        title: "Invitation accepted",
+                        description: data.organizationName,
+                      });
+                    },
+                    onError: (error) => {
+                      setFormError(
+                        error instanceof ApiClientError
+                          ? error.message
+                          : "Unable to accept invitation"
+                      );
+                    },
+                  }
+                );
+              }}
+              className="shrink-0 rounded-xl bg-[#0B1F3D] px-3 py-2.5 text-xs font-bold text-white hover:bg-[#16345f] disabled:opacity-60"
+            >
+              Accept invitation
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] px-4 py-3 text-center">
+        <p className="text-xs text-[#557393]">
+          Don&apos;t see your organization?
+        </p>
+        <Link
+          href="/dashboard/create-workspace"
+          className="mt-1 inline-flex text-xs font-bold text-[#38B2D1] hover:underline"
+        >
+          Create your own organization
+        </Link>
+      </div>
+    </div>
   );
 }

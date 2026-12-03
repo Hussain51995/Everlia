@@ -5,6 +5,7 @@ export type MembershipStatus =
   | "pending"
   | "active"
   | "rejected"
+  | "withdrawn"
   | "inactive"
   | "suspended";
 
@@ -33,6 +34,9 @@ export type Organization = {
   join_policy?: OrganizationJoinPolicy;
   created_by?: string | null;
   is_system_other?: boolean;
+  is_discoverable?: boolean;
+  public_description?: string | null;
+  public_city?: string | null;
 };
 
 export type Profile = {
@@ -111,14 +115,60 @@ export type AuthUser = {
   email: string | null;
 };
 
+export type PendingMembershipSummary = {
+  id: string;
+  organization_id: string;
+  status: "pending";
+  role: OrganizationRole;
+  created_at: string | null;
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+    industry_id?: string;
+    industry?: {
+      id: string;
+      name: string;
+      slug: string;
+    } | null;
+  } | null;
+};
+
 export type SessionPayload = {
   user: AuthUser;
   profile: Profile | null;
   membership: OrganizationMembership | null;
   memberships: OrganizationMembership[];
+  pendingMembership: PendingMembershipSummary | null;
   activeOrganizationId: string | null;
   isPlatformAdmin: boolean;
   canUseMemberOrganizations: boolean;
+  emailVerified: boolean;
+};
+
+export type AppNotification = {
+  id: string;
+  user_id: string;
+  organization_id: string | null;
+  type: string;
+  title: string;
+  body: string | null;
+  data: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type DiscoverableOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+  industryId: string;
+  industryName: string;
+  logoUrl: string | null;
+  publicCity: string | null;
+  publicDescription: string | null;
+  joinPolicy: OrganizationJoinPolicy;
+  workspaceType: OrganizationWorkspaceType;
 };
 
 export type ApiErrorBody = {

@@ -1,5 +1,4 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isPersonalEmailDomain } from "@/lib/onboarding/personal-email-domains";
 import { normalizeEmailAndDomain } from "@/lib/onboarding/normalize-email";
 import {
   buildDiscoveryResult,
@@ -36,93 +35,49 @@ async function assertActiveIndustry(industryId: string): Promise<void> {
   }
 }
 
-type RpcRow = {
-  organization_id: string;
-  organization_name: string;
-  organization_slug: string;
-  industry_id: string;
-  workspace_type: OrganizationWorkspaceType;
-  join_policy: OrganizationJoinPolicy;
-  domain: string;
-};
-
-async function queryVerifiedMatches(
-  domain: string,
+async function listJoinableOrganizations(
   industryId: string
 ): Promise<DiscoverableOrganizationSummary[]> {
   const admin = createAdminClient();
 
-  const { data: rpcData, error: rpcError } = await admin.rpc(
-    "discover_organizations_by_verified_domain",
-    {
-      p_domain: domain,
-      p_industry_id: industryId,
-    }
-  );
-
-  if (!rpcError && Array.isArray(rpcData)) {
-    return (rpcData as RpcRow[]).map((row) => ({
-      id: row.organization_id,
-      name: row.organization_name,
-      slug: row.organization_slug,
-      industryId: row.industry_id,
-      workspaceType: row.workspace_type,
-      joinPolicy: row.join_policy,
-      matchedDomain: row.domain,
-    }));
-  }
-
   const { data, error } = await admin
-    .from("organization_domains")
+    .from("organizations")
     .select(
       `
-      domain,
-      organization:organizations!inner (
-        id,
-        name,
-        slug,
-        industry_id,
-        workspace_type,
-        join_policy,
-        is_active,
-        onboarding_status
-      )
+      id,
+      name,
+      slug,
+      industry_id,
+      workspace_type,
+      join_policy,
+      is_active,
+      onboarding_status
     `
     )
-    .eq("domain", domain)
-    .eq("verification_status", "verified");
+    .eq("industry_id", industryId)
+    .eq("is_active", true)
+    .eq("onboarding_status", "active")
+    .in("workspace_type", ["company", "team"])
+    .order("name", { ascending: true });
 
   if (error) {
-    throw new Error(
-      rpcError?.message
-        ? `${rpcError.message}; fallback: ${error.message}`
-        : error.message
-    );
+    throw new Error(error.message);
   }
 
-  const summaries: DiscoverableOrganizationSummary[] = [];
-
-  for (const row of data ?? []) {
-    const orgRaw = row.organization;
-    const org = Array.isArray(orgRaw) ? orgRaw[0] : orgRaw;
-    if (!org) continue;
-    if (org.industry_id !== industryId) continue;
-    if (!org.is_active) continue;
-    if (org.onboarding_status !== "active") continue;
-    if (org.workspace_type !== "company" && org.workspace_type !== "team") {
-      continue;
-    }
-
-    summaries.push({
+  const summaries: DiscoverableOrganizationSummary[] = (data ?? []).map(
+    (org) => ({
       id: org.id as string,
       name: org.name as string,
       slug: org.slug as string,
       industryId: org.industry_id as string,
       workspaceType: org.workspace_type as OrganizationWorkspaceType,
-      joinPolicy: org.join_policy as OrganizationJoinPolicy,
-      matchedDomain: row.domain as string,
-    });
-  }
+      joinPolicy:
+        (org.join_policy as OrganizationJoinPolicy) === "verified_domain"
+          ? "approval_required"
+          : (org.join_policy as OrganizationJoinPolicy),
+      matchedDomain: null,
+    })
+  );
 
   return sortDiscoverableOrganizations(summaries);
 }
@@ -135,32 +90,18 @@ export async function discoverOrganizations(
     return buildDiscoveryResult({
       email: null,
       domain: null,
-      isPersonal: false,
-      matches: [],
+      organizations: [],
     });
   }
 
   await assertActiveIndustry(params.industryId);
 
-  if (isPersonalEmailDomain(normalized.domain)) {
-    return buildDiscoveryResult({
-      email: normalized.email,
-      domain: normalized.domain,
-      isPersonal: true,
-      matches: [],
-    });
-  }
-
-  const matches = await queryVerifiedMatches(
-    normalized.domain,
-    params.industryId
-  );
+  const organizations = await listJoinableOrganizations(params.industryId);
 
   return buildDiscoveryResult({
     email: normalized.email,
     domain: normalized.domain,
-    isPersonal: false,
-    matches,
+    organizations,
   });
 }
 
@@ -174,18 +115,15 @@ export async function assertDiscoverableOrganization(params: {
     email: params.email,
   });
 
-  if (
-    result.state !== "single_match" &&
-    result.state !== "multiple_matches"
-  ) {
-    throw new Error("Organization is not eligible for domain-based joining");
+  if (result.state !== "ready") {
+    throw new Error("Organization is not eligible for joining");
   }
 
   const match = result.organizations.find(
     (org) => org.id === params.organizationId
   );
   if (!match) {
-    throw new Error("Organization is not eligible for domain-based joining");
+    throw new Error("Organization is not eligible for joining");
   }
 
   return match;

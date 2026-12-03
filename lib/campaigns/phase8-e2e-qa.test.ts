@@ -476,12 +476,15 @@ describe("Phase 8 TC-34…TC-38 Security", () => {
     );
   });
 
-  it("TC-36: org RBAC for lifecycle (owner/admin only)", () => {
+  it("TC-36: campaign lifecycle requires individual ownership", () => {
     expect(isOrgAdminRole("owner")).toBe(true);
     expect(isOrgAdminRole("admin")).toBe(true);
     expect(isOrgAdminRole("member")).toBe(false);
     expect(readRepo("lib/campaigns/lifecycle.ts")).toContain(
       "assertCampaignLifecycleAdmin"
+    );
+    expect(readRepo("lib/campaigns/rbac.ts")).toContain(
+      "Only the campaign owner can manage this campaign lifecycle"
     );
   });
 

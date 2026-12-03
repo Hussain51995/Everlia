@@ -20,6 +20,7 @@ async function loadCampaign(ctx: Ctx): Promise<Campaign> {
     .select("*")
     .eq("id", ctx.campaignId)
     .eq("organization_id", ctx.organizationId)
+    .eq("created_by", ctx.actorUserId)
     .single();
 
   if (error || !data) {
@@ -45,6 +46,7 @@ async function setStatus(params: {
     })
     .eq("id", params.ctx.campaignId)
     .eq("organization_id", params.ctx.organizationId)
+    .eq("created_by", params.ctx.actorUserId)
     .eq("status", params.from)
     .select("*")
     .single();
@@ -94,7 +96,9 @@ export async function activateCampaign(ctx: Ctx): Promise<{
     await supabase
       .from("campaigns")
       .update({ mailing_mode: "test" })
-      .eq("id", ctx.campaignId);
+      .eq("id", ctx.campaignId)
+      .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.actorUserId);
   }
 
   const schedule = await generateDurableSchedule({
@@ -258,6 +262,7 @@ export async function extendCampaign(
     .update({ end_date: endDate })
     .eq("id", ctx.campaignId)
     .eq("organization_id", ctx.organizationId)
+    .eq("created_by", ctx.actorUserId)
     .select("*")
     .single();
 

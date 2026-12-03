@@ -19,6 +19,7 @@ export async function GET() {
       .from("customers")
       .select("*")
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .order("created_at", { ascending: false });
 
     if (error) {

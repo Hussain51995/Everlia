@@ -101,7 +101,7 @@ export function AdminOrganizationsPanel() {
         name: name.trim(),
         domain: domain.trim() || undefined,
         workspaceType,
-        joinPolicy: domain.trim() ? "verified_domain" : "approval_required",
+        joinPolicy: "approval_required",
         markDomainVerified: domain.trim() ? markDomainVerified : false,
       },
       {
@@ -199,8 +199,8 @@ export function AdminOrganizationsPanel() {
         <h1 className="text-2xl font-extrabold text-[#0B1F3D]">Organizations</h1>
         <p className="mt-1 text-sm text-[#557393]">
           Create company/team organizations under an industry and attach
-          verified domains so signup discovery can find them. Multiple orgs may
-          share one domain — users then choose which to join.
+          optional domain metadata. Domains never grant membership; each user
+          may belong to only one organization.
         </p>
       </div>
 
@@ -296,8 +296,8 @@ export function AdminOrganizationsPanel() {
               ))}
             </datalist>
             <p className="mt-1 text-[11px] text-[#557393]">
-              Pick an existing domain or type a new one. Required for email
-              discovery at signup.
+              Optional organization metadata only. Domains are never used to
+              auto-assign membership at signup.
             </p>
           </div>
         </div>

@@ -25,24 +25,37 @@ export function DashboardHome() {
   const [refreshing, setRefreshing] = useState(false);
   const profile = useAuthStore((state) => state.profile);
   const membership = useAuthStore((state) => state.membership);
+  const pendingMembership = useAuthStore((state) => state.pendingMembership);
   const isPlatformAdmin = useAuthStore((state) => state.isPlatformAdmin);
   const sessionReady = useAuthStore((state) => state.sessionReady);
+  const canUseMemberOrganizations = useAuthStore(
+    (state) => state.canUseMemberOrganizations
+  );
 
   const { stats, isLoading: statsLoading } = useDashboardStats();
 
   const firstName = profile?.first_name?.trim() || "there";
   const orgName = membership?.organization?.name ?? "your organization";
   const industryName = membership?.organization?.industry?.name;
+  const hasPersonalActivity =
+    stats.metrics[0]?.value !== "0" ||
+    stats.totalMailers > 0 ||
+    stats.activities.length > 0;
+
+  const userId = useAuthStore((state) => state.user?.id ?? null);
 
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
       await queryClient.invalidateQueries({ queryKey: authKeys.session() });
-      await Promise.all(
-        orgScopedKeys.map((key) =>
+      await Promise.all([
+        ...orgScopedKeys.map((key) =>
           queryClient.invalidateQueries({ queryKey: [...key] })
-        )
-      );
+        ),
+        queryClient.invalidateQueries({
+          queryKey: ["notifications", userId ?? "none"],
+        }),
+      ]);
     } finally {
       setRefreshing(false);
     }
@@ -80,6 +93,40 @@ export function DashboardHome() {
             </Link>
           </div>
           <RefetchButton onClick={handleRefresh} isRefreshing={refreshing} />
+        </div>
+      </div>
+    );
+  }
+
+  if (
+    canUseMemberOrganizations &&
+    !membership &&
+    !pendingMembership
+  ) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="rounded-3xl border border-[#C4EBF2] bg-[#0B1F3D] p-6 shadow-sm sm:p-7">
+          <h1 className="text-2xl font-black text-white sm:text-3xl">
+            Welcome, {firstName}
+          </h1>
+          <p className="mt-2 text-sm text-white/80">
+            Set up your workspace to start managing your own customers,
+            campaigns, and greeting cards.
+          </p>
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+            <Link
+              href="/dashboard/create-workspace"
+              className="inline-flex items-center justify-center rounded-2xl bg-[#38B2D1] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#43c5e6]"
+            >
+              Create an organization
+            </Link>
+            <Link
+              href="/dashboard/join-organization"
+              className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/15"
+            >
+              Join an existing organization
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -168,6 +215,39 @@ export function DashboardHome() {
           </div>
         </div>
       </div>
+
+      {!statsLoading && !hasPersonalActivity ? (
+        <div className="rounded-3xl border border-dashed border-[#C4EBF2] bg-white p-5 shadow-sm">
+          <h2 className="text-base font-extrabold text-[#0B1F3D]">
+            Your personal workspace is ready
+          </h2>
+          <p className="mt-1 text-sm text-[#557393]">
+            You only see your own customers, campaigns, and cards — never
+            another teammate&apos;s. Shared organization branding stays
+            available in settings.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link
+              href="/dashboard/customers?add=1"
+              className="rounded-xl bg-[#38B2D1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#43c5e6]"
+            >
+              Add your first customer
+            </Link>
+            <Link
+              href="/dashboard/campaigns/new"
+              className="rounded-xl border border-[#C4EBF2] bg-white px-3.5 py-2 text-xs font-bold text-[#0B1F3D] hover:bg-[#F0FAFC]"
+            >
+              Create your first campaign
+            </Link>
+            <Link
+              href="/dashboard/templates"
+              className="rounded-xl border border-[#C4EBF2] bg-white px-3.5 py-2 text-xs font-bold text-[#0B1F3D] hover:bg-[#F0FAFC]"
+            >
+              Send your first card
+            </Link>
+          </div>
+        </div>
+      ) : null}
 
       <MetricsOverview metrics={stats.metrics} isLoading={statsLoading} />
 

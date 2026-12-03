@@ -12,6 +12,7 @@ import {
 import { getSessionPayload } from "@/lib/auth/session";
 import { findValidInvitationByToken } from "@/lib/onboarding/invitations";
 import { requestOrganizationMembership } from "@/lib/onboarding/membership";
+import { isOrganizationAssociationError } from "@/lib/onboarding/membership-guard";
 import {
   checkRateLimit,
   getClientIp,
@@ -70,6 +71,16 @@ export async function POST(request: Request) {
       invitationToken: parsed.data.invitationToken,
     });
 
+    if (result.activation === "already_has_organization") {
+      return apiError(
+        {
+          code: "USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION",
+          message: result.message,
+        },
+        403
+      );
+    }
+
     if (
       result.activation === "active" ||
       result.activation === "already_member"
@@ -80,6 +91,15 @@ export async function POST(request: Request) {
     const session = await getSessionPayload();
     return apiSuccess({ ...result, session });
   } catch (error) {
+    if (isOrganizationAssociationError(error)) {
+      return apiError(
+        {
+          code: "USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION",
+          message: error.message,
+        },
+        403
+      );
+    }
     const message =
       error instanceof Error ? error.message : "Failed to accept invitation";
     const lower = message.toLowerCase();

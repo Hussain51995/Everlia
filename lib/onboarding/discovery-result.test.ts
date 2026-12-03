@@ -1,110 +1,73 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildDiscoveryResult,
-  sortDiscoverableOrganizations,
-} from "@/lib/onboarding/discovery-result";
+import { buildDiscoveryResult } from "@/lib/onboarding/discovery-result";
 import type { DiscoverableOrganizationSummary } from "@/lib/types/onboarding";
 
-const org = (
+function org(
   partial: Partial<DiscoverableOrganizationSummary> &
     Pick<DiscoverableOrganizationSummary, "id" | "name">
-): DiscoverableOrganizationSummary => ({
-  slug: partial.slug ?? partial.name.toLowerCase().replace(/\s+/g, "-"),
-  industryId: partial.industryId ?? "11111111-1111-1111-1111-111111111111",
-  workspaceType: partial.workspaceType ?? "company",
-  joinPolicy: partial.joinPolicy ?? "verified_domain",
-  matchedDomain: partial.matchedDomain ?? "abcproperties.com",
-  ...partial,
-});
+): DiscoverableOrganizationSummary {
+  return {
+    id: partial.id,
+    name: partial.name,
+    slug: partial.slug ?? partial.name.toLowerCase().replace(/\s+/g, "-"),
+    industryId: partial.industryId ?? "ind-1",
+    workspaceType: partial.workspaceType ?? "company",
+    joinPolicy: partial.joinPolicy ?? "approval_required",
+    matchedDomain: partial.matchedDomain ?? null,
+  };
+}
 
 describe("buildDiscoveryResult", () => {
-  it("returns invalid_email", () => {
-    expect(
-      buildDiscoveryResult({
-        email: null,
-        domain: null,
-        isPersonal: false,
-        matches: [],
-      }).state
-    ).toBe("invalid_email");
+  it("returns invalid_email when email/domain missing", () => {
+    const result = buildDiscoveryResult({
+      email: null,
+      domain: null,
+      organizations: [],
+    });
+    expect(result.state).toBe("invalid_email");
   });
 
-  it("returns personal_email with independent + invitation paths", () => {
+  it("returns ready for personal email with all paths", () => {
     const result = buildDiscoveryResult({
-      email: "a@gmail.com",
+      email: "agent@gmail.com",
       domain: "gmail.com",
-      isPersonal: true,
-      matches: [],
+      organizations: [],
     });
-    expect(result.state).toBe("personal_email");
-    if (result.state === "personal_email") {
+    expect(result.state).toBe("ready");
+    if (result.state === "ready") {
       expect(result.paths.canContinueIndependent).toBe(true);
-      expect(result.paths.canUseInvitation).toBe(true);
-    }
-  });
-
-  it("returns no_match with create + independent paths", () => {
-    const result = buildDiscoveryResult({
-      email: "a@newco.com",
-      domain: "newco.com",
-      isPersonal: false,
-      matches: [],
-    });
-    expect(result.state).toBe("no_match");
-    if (result.state === "no_match") {
       expect(result.paths.canRequestOrganization).toBe(true);
-      expect(result.paths.canContinueIndependent).toBe(true);
+      expect(result.paths.canUseInvitation).toBe(true);
+      expect(result.paths.canJoinListedOrganization).toBe(false);
     }
   });
 
-  it("returns single_match with preselection and join policy", () => {
-    const match = org({
-      id: "22222222-2222-2222-2222-222222222222",
-      name: "ABC Properties",
-      joinPolicy: "approval_required",
-    });
+  it("returns ready for business email with directory orgs", () => {
     const result = buildDiscoveryResult({
-      email: "john@abcproperties.com",
-      domain: "abcproperties.com",
-      isPersonal: false,
-      matches: [match],
+      email: "a@acme.com",
+      domain: "acme.com",
+      organizations: [org({ id: "1", name: "Acme Realty" })],
     });
-    expect(result.state).toBe("single_match");
-    if (result.state === "single_match") {
-      expect(result.preselectedOrganizationId).toBe(match.id);
-      expect(result.joinPolicy).toBe("approval_required");
-      expect(result.requiresVerifiedIdentity).toBe(true);
+    expect(result.state).toBe("ready");
+    if (result.state === "ready") {
       expect(result.organizations).toHaveLength(1);
+      expect(result.paths.canJoinListedOrganization).toBe(true);
     }
   });
 
-  it("returns multiple_matches without auto-selecting", () => {
-    const matches = [
-      org({ id: "a", name: "Team A" }),
-      org({ id: "b", name: "Team B" }),
-    ];
+  it("does not auto-select an organization", () => {
     const result = buildDiscoveryResult({
-      email: "john@abcproperties.com",
-      domain: "abcproperties.com",
-      isPersonal: false,
-      matches,
+      email: "a@shared.com",
+      domain: "shared.com",
+      organizations: [
+        org({ id: "1", name: "Org One" }),
+        org({ id: "2", name: "Org Two" }),
+      ],
     });
-    expect(result.state).toBe("multiple_matches");
-    if (result.state === "multiple_matches") {
-      expect(result.requiresSelection).toBe(true);
-      expect(result.requiresInvitationForDisambiguation).toBe(true);
-      expect("preselectedOrganizationId" in result).toBe(false);
+    expect(result.state).toBe("ready");
+    if (result.state === "ready") {
       expect(result.organizations).toHaveLength(2);
+      expect("preselectedOrganizationId" in result).toBe(false);
     }
-  });
-});
-
-describe("sortDiscoverableOrganizations", () => {
-  it("sorts by name then id and does not prefer first insertion", () => {
-    const sorted = sortDiscoverableOrganizations([
-      org({ id: "2", name: "Zulu" }),
-      org({ id: "1", name: "Alpha" }),
-    ]);
-    expect(sorted.map((o) => o.name)).toEqual(["Alpha", "Zulu"]);
   });
 });

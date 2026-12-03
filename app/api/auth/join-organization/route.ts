@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     if (
       result.activation === "invitation_required" ||
-      result.activation === "domain_mismatch"
+      result.activation === "already_has_organization"
     ) {
       return apiError(
         {

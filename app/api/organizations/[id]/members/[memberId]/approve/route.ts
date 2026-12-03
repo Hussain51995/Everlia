@@ -5,6 +5,7 @@ import {
   validationError,
 } from "@/lib/api/response";
 import { getAuthenticatedUser } from "@/lib/auth/platform-admin";
+import { isOrganizationAssociationError } from "@/lib/onboarding/membership-guard";
 import { approvePendingMembership } from "@/lib/onboarding/membership-moderation";
 import { uuidSchema } from "@/lib/validations/auth";
 
@@ -29,6 +30,15 @@ export async function POST(_request: Request, context: RouteContext) {
 
     return apiSuccess({ membership });
   } catch (error) {
+    if (isOrganizationAssociationError(error)) {
+      return apiError(
+        {
+          code: "USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION",
+          message: error.message,
+        },
+        403
+      );
+    }
     const message =
       error instanceof Error ? error.message : "Failed to approve membership";
     const status = message === "Forbidden" ? 403 : 400;

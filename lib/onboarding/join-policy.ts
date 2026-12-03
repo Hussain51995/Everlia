@@ -4,10 +4,7 @@ import type { MembershipActivation } from "@/lib/types/onboarding";
 export type JoinMembershipIntent =
   | {
       kind: "blocked";
-      activation: Extract<
-        MembershipActivation,
-        "invitation_required" | "domain_mismatch"
-      >;
+      activation: Extract<MembershipActivation, "invitation_required">;
       message: string;
     }
   | {
@@ -22,11 +19,13 @@ export type JoinMembershipIntent =
 export function resolveJoinMembershipIntent(params: {
   policy: OrganizationJoinPolicy;
   hasInvitation: boolean;
-  hasEmailDomain: boolean;
-  domainVerifiedForOrg: boolean;
   organizationName: string;
 }): JoinMembershipIntent {
-  const { policy, hasInvitation } = params;
+  const { hasInvitation } = params;
+  const policy =
+    params.policy === "verified_domain"
+      ? "approval_required"
+      : params.policy;
 
   if (policy === "invite_only" && !hasInvitation) {
     return {
@@ -34,24 +33,6 @@ export function resolveJoinMembershipIntent(params: {
       activation: "invitation_required",
       message: "This organization requires a valid invitation to join",
     };
-  }
-
-  if (policy === "verified_domain" && !hasInvitation) {
-    if (!params.hasEmailDomain) {
-      return {
-        kind: "blocked",
-        activation: "domain_mismatch",
-        message: "A verified work email is required to join this organization",
-      };
-    }
-    if (!params.domainVerifiedForOrg) {
-      return {
-        kind: "blocked",
-        activation: "domain_mismatch",
-        message:
-          "Your email domain is not a verified domain for this organization",
-      };
-    }
   }
 
   const wantsActive = policy !== "approval_required" || hasInvitation;

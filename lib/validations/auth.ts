@@ -82,9 +82,9 @@ export const createOrganizationSchema = z.object({
   domain: z.string().trim().min(3).max(253).optional().or(z.literal("")),
   workspaceType: z.enum(["company", "team"]).optional().default("company"),
   joinPolicy: z
-    .enum(["verified_domain", "approval_required", "invite_only"])
+    .enum(["approval_required", "invite_only"])
     .optional()
-    .default("verified_domain"),
+    .default("approval_required"),
   markDomainVerified: z.boolean().optional().default(true),
 });
 

@@ -66,8 +66,9 @@ export async function createOrganization(
 
   const workspaceType = input.workspaceType ?? "company";
   const joinPolicy =
-    input.joinPolicy ??
-    (domain ? "verified_domain" : "approval_required");
+    input.joinPolicy === "verified_domain"
+      ? "approval_required"
+      : (input.joinPolicy ?? "approval_required");
   const markVerified = input.markDomainVerified !== false;
 
   const admin = createAdminClient();

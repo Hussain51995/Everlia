@@ -13,7 +13,8 @@ export async function GET() {
     const { data: cards, error: cardsError } = await supabase
       .from("greeting_cards")
       .select("id")
-      .eq("organization_id", ctx.organizationId);
+      .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id);
 
     if (cardsError) {
       return apiError(

@@ -34,7 +34,7 @@ async function insertOrganization(params: {
   industryId: string;
   name: string;
   workspaceType: "company" | "team" | "independent";
-  joinPolicy: "invite_only" | "approval_required" | "verified_domain";
+  joinPolicy: "invite_only" | "approval_required";
   onboardingStatus: "pending" | "active";
   isActive: boolean;
   createdBy?: string | null;
@@ -224,13 +224,13 @@ export async function registerOrganizationRequestAccount(params: {
 
   const requestedDomain = params.domain?.trim()
     ? extractEmailDomain(params.domain)
-    : extractEmailDomain(params.email);
+    : null;
 
   const org = await insertOrganization({
     industryId: params.industryId,
     name: params.organizationName,
     workspaceType: params.workspaceType,
-    joinPolicy: requestedDomain ? "verified_domain" : "approval_required",
+    joinPolicy: "approval_required",
     onboardingStatus: "pending",
     isActive: false,
   });
@@ -255,7 +255,6 @@ export async function registerOrganizationRequestAccount(params: {
   }
 
   if (user?.id) {
-    // Org request workspaces stay pending until a platform admin approves.
     await elevateToOwner({ userId: user.id, organizationId: org.id });
     await createAdminClient()
       .from("organizations")

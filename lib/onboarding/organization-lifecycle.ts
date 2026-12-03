@@ -2,6 +2,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
 import { ensureDomainVerificationChallenge } from "@/lib/onboarding/domain-challenge";
 import {
+  assertUserCanAcquireOrganization,
+  isOrganizationAssociationError,
+} from "@/lib/onboarding/membership-guard";
+import {
   slugifyOrganizationName,
   withSlugSuffix,
 } from "@/lib/auth/slugify";
@@ -74,22 +78,25 @@ export async function createCompanyOrganizationDraft(params: {
   userId: string;
   industryId: string;
   name: string;
-  domain: string;
+  domain?: string | null;
   workspaceType?: "company" | "team";
   businessDetails?: Record<string, unknown>;
-  failOnDuplicate?: boolean;
 }): Promise<{
   organization: Organization;
   request: OrganizationRequest;
   domainChallenge: Awaited<
     ReturnType<typeof ensureDomainVerificationChallenge>
-  >;
+  > | null;
   duplicates: DuplicateOrganizationHit[];
 }> {
+  await assertUserCanAcquireOrganization({ userId: params.userId });
+
   const admin = createAdminClient();
-  const domain = extractEmailDomain(params.domain);
-  if (!domain) {
-    throw new Error("Company domain is required and must be valid");
+  const domain = params.domain?.trim()
+    ? extractEmailDomain(params.domain)
+    : null;
+  if (params.domain?.trim() && !domain) {
+    throw new Error("Company domain is invalid");
   }
 
   const { data: industry, error: industryError } = await admin
@@ -101,30 +108,28 @@ export async function createCompanyOrganizationDraft(params: {
   if (industryError) throw new Error(industryError.message);
   if (!industry) throw new Error("Selected industry is invalid or inactive");
 
-  const duplicates = await findDuplicateOrganizationsByDomain({
-    industryId: params.industryId,
-    domain,
-  });
+  const duplicates = domain
+    ? await findDuplicateOrganizationsByDomain({
+        industryId: params.industryId,
+        domain,
+      })
+    : [];
 
-  if (params.failOnDuplicate !== false && duplicates.length > 0) {
-    const verified = duplicates.filter((d) => d.isActive);
-    if (verified.length > 0) {
-      throw new Error(
-        `An organization already uses domain ${domain}. Request to join it or contact support.`
-      );
-    }
-  }
-
-  const { data: existingRequest } = await admin
+  let existingRequestQuery = admin
     .from("organization_requests")
     .select(
       "id, industry_id, requesting_user_id, requested_name, requested_domain, requested_workspace_type, status, reviewed_by, reviewed_at, resulting_organization_id, review_notes"
     )
     .eq("requesting_user_id", params.userId)
     .eq("industry_id", params.industryId)
-    .eq("requested_domain", domain)
     .eq("status", "pending")
-    .maybeSingle();
+    .eq("requested_name", params.name.trim());
+
+  if (domain) {
+    existingRequestQuery = existingRequestQuery.eq("requested_domain", domain);
+  }
+
+  const { data: existingRequest } = await existingRequestQuery.maybeSingle();
 
   if (existingRequest?.resulting_organization_id) {
     const { data: org } = await admin
@@ -136,10 +141,12 @@ export async function createCompanyOrganizationDraft(params: {
       .maybeSingle();
 
     if (org) {
-      const domainChallenge = await ensureDomainVerificationChallenge({
-        organizationId: org.id as string,
-        domain,
-      });
+      const domainChallenge = domain
+        ? await ensureDomainVerificationChallenge({
+            organizationId: org.id as string,
+            domain,
+          })
+        : null;
       return {
         organization: org as Organization,
         request: existingRequest as OrganizationRequest,
@@ -165,7 +172,7 @@ export async function createCompanyOrganizationDraft(params: {
         is_active: false,
         workspace_type: workspaceType,
         onboarding_status: "pending",
-        join_policy: "verified_domain",
+        join_policy: "approval_required",
         created_by: params.userId,
       })
       .select(
@@ -194,6 +201,9 @@ export async function createCompanyOrganizationDraft(params: {
 
   if (memberError) {
     await admin.from("organizations").delete().eq("id", org.id);
+    if (isOrganizationAssociationError(memberError)) {
+      throw memberError;
+    }
     throw new Error(memberError.message);
   }
 
@@ -219,16 +229,18 @@ export async function createCompanyOrganizationDraft(params: {
     throw new Error(requestError?.message ?? "Failed to create organization request");
   }
 
-  let domainChallenge;
-  try {
-    domainChallenge = await ensureDomainVerificationChallenge({
-      organizationId: org.id,
-      domain,
-    });
-  } catch (error) {
-    await admin.from("organization_requests").delete().eq("id", request.id);
-    await admin.from("organizations").delete().eq("id", org.id);
-    throw error;
+  let domainChallenge = null;
+  if (domain) {
+    try {
+      domainChallenge = await ensureDomainVerificationChallenge({
+        organizationId: org.id,
+        domain,
+      });
+    } catch (error) {
+      await admin.from("organization_requests").delete().eq("id", request.id);
+      await admin.from("organizations").delete().eq("id", org.id);
+      throw error;
+    }
   }
 
   return {

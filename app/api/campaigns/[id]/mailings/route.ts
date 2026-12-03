@@ -21,6 +21,7 @@ export async function GET(request: Request, { params }: Params) {
       .select("id")
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (!campaign) {

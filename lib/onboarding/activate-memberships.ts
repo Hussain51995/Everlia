@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
+import { isOrganizationAssociationError } from "@/lib/onboarding/membership-guard";
 import type { OrganizationJoinPolicy } from "@/lib/types/auth";
 
 export type ActivatedMembership = {
@@ -14,7 +14,6 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
   userEmail: string | null;
 }): Promise<ActivatedMembership[]> {
   const admin = createAdminClient();
-  const domain = extractEmailDomain(params.userEmail ?? "");
 
   const { data: pendingRows, error } = await admin
     .from("organization_members")
@@ -53,7 +52,9 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
       continue;
     }
 
-    const policy = org.join_policy as OrganizationJoinPolicy;
+    const rawPolicy = org.join_policy as OrganizationJoinPolicy;
+    const policy =
+      rawPolicy === "verified_domain" ? "approval_required" : rawPolicy;
 
     if (policy === "approval_required") {
       results.push({
@@ -65,48 +66,6 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
       continue;
     }
 
-    if (policy === "verified_domain") {
-      const { data: verifiedDomains, error: domainsError } = await admin
-        .from("organization_domains")
-        .select("id, domain")
-        .eq("organization_id", row.organization_id)
-        .eq("verification_status", "verified");
-
-      if (domainsError) throw new Error(domainsError.message);
-
-      const hasVerifiedDomains = (verifiedDomains?.length ?? 0) > 0;
-      if (!hasVerifiedDomains) {
-        results.push({
-          organizationId: row.organization_id as string,
-          membershipId: row.id as string,
-          activated: false,
-          reason: "domain_verification_required",
-        });
-        continue;
-      }
-
-      if (!domain) {
-        results.push({
-          organizationId: row.organization_id as string,
-          membershipId: row.id as string,
-          activated: false,
-          reason: "missing_email_domain",
-        });
-        continue;
-      }
-
-      const matched = verifiedDomains!.some((d) => d.domain === domain);
-      if (!matched) {
-        results.push({
-          organizationId: row.organization_id as string,
-          membershipId: row.id as string,
-          activated: false,
-          reason: "domain_mismatch",
-        });
-        continue;
-      }
-    }
-
     const { error: updateError } = await admin
       .from("organization_members")
       .update({ status: "active" })
@@ -114,6 +73,15 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
       .eq("status", "pending");
 
     if (updateError) {
+      if (isOrganizationAssociationError(updateError)) {
+        results.push({
+          organizationId: row.organization_id as string,
+          membershipId: row.id as string,
+          activated: false,
+          reason: "already_has_organization",
+        });
+        continue;
+      }
       throw new Error(updateError.message);
     }
 

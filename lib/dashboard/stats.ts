@@ -315,7 +315,7 @@ export function buildDashboardStats(
       value: customers.length.toLocaleString(),
       change: clientsMom.change,
       isPositive: clientsMom.isPositive,
-      subtitle: "in your organization",
+      subtitle: "your clients",
       sparkline: buildSparkline(customerDates),
       color: "#38B2D1",
     },

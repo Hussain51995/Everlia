@@ -66,7 +66,7 @@ export function joinPolicyLabel(policy: string) {
     case "approval_required":
       return "Approval required";
     case "verified_domain":
-      return "Verified domain join";
+      return "Approval required";
     default:
       return policy;
   }

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api/client";
 import type { SessionPayload } from "@/lib/types/auth";
 import type {
-  ActiveOrganizationInput,
   ForgotPasswordInput,
   JoinOrganizationInput,
   ResendVerificationInput,
@@ -17,6 +16,7 @@ import type {
 import { useAuthStore } from "@/stores/auth-store";
 import { authKeys } from "@/hooks/auth/keys";
 import { orgScopedKeys } from "@/hooks/cards/keys";
+import { clearPrivateClientState } from "@/lib/auth/clear-private-client-state";
 
 type SignInResponse = {
   session: SessionPayload;
@@ -51,7 +51,8 @@ export function useSignIn() {
         method: "POST",
         body: input,
       }),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      await clearPrivateClientState(queryClient);
       setSession(data.session);
       queryClient.setQueryData(authKeys.session(), data.session);
       router.push("/dashboard");
@@ -72,8 +73,9 @@ export function useSignUp() {
         method: "POST",
         body: input,
       }),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       if (data.session) {
+        await clearPrivateClientState(queryClient);
         setSession(data.session);
         queryClient.setQueryData(authKeys.session(), data.session);
         resetSignupWizard();
@@ -96,35 +98,8 @@ export function useJoinOrganization() {
         method: "POST",
         body: input,
       }),
-    onSuccess: (data) => {
-      if (data.session) {
-        setSession(data.session);
-        queryClient.setQueryData(authKeys.session(), data.session);
-      }
-      queryClient.invalidateQueries({ queryKey: authKeys.session() });
-      orgScopedKeys.forEach((key) => {
-        void queryClient.invalidateQueries({ queryKey: [...key] });
-      });
-      resetSignupWizard();
-      router.refresh();
-    },
-  });
-}
-
-export function useSetActiveOrganization() {
-  const queryClient = useQueryClient();
-  const setSession = useAuthStore((state) => state.setSession);
-
-  return useMutation({
-    mutationFn: (input: ActiveOrganizationInput) =>
-      apiClient<{ session: SessionPayload | null }>(
-        "/api/auth/active-organization",
-        {
-          method: "POST",
-          body: input,
-        }
-      ),
     onSuccess: async (data) => {
+      await clearPrivateClientState(queryClient);
       if (data.session) {
         setSession(data.session);
         queryClient.setQueryData(authKeys.session(), data.session);
@@ -135,6 +110,8 @@ export function useSetActiveOrganization() {
           queryClient.invalidateQueries({ queryKey: [...key] })
         )
       );
+      resetSignupWizard();
+      router.refresh();
     },
   });
 }
@@ -149,10 +126,10 @@ export function useSignOut() {
       apiClient<{ signedOut: boolean }>("/api/auth/sign-out", {
         method: "POST",
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       clearSession();
+      await clearPrivateClientState(queryClient);
       queryClient.setQueryData(authKeys.session(), null);
-      queryClient.clear();
       router.push("/sign-in");
       router.refresh();
     },
@@ -210,7 +187,8 @@ export function useSetupPassword() {
         method: "POST",
         body: input,
       }),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      await clearPrivateClientState(queryClient);
       if (data.session) {
         setSession(data.session);
         queryClient.setQueryData(authKeys.session(), data.session);
@@ -218,18 +196,5 @@ export function useSetupPassword() {
       router.push(data.next || "/dashboard");
       router.refresh();
     },
-  });
-}
-
-export function useCheckEmail() {
-  return useMutation({
-    mutationFn: (input: { email: string }) =>
-      apiClient<{ email: string; nextStep: "continue" }>(
-        "/api/auth/check-email",
-        {
-          method: "POST",
-          body: input,
-        }
-      ),
   });
 }

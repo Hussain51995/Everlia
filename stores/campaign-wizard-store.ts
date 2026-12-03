@@ -1,7 +1,37 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { useAuthStore } from "@/stores/auth-store";
+
+export const CAMPAIGN_WIZARD_STORAGE_PREFIX =
+  "everlia-campaign-wizard-draft";
+
+function campaignWizardStorageKey() {
+  const userId = useAuthStore.getState().user?.id ?? "anon";
+  const organizationId =
+    useAuthStore.getState().activeOrganizationId ?? "none";
+  return `${CAMPAIGN_WIZARD_STORAGE_PREFIX}:${organizationId}:${userId}`;
+}
+
+const scopedWizardStorage = {
+  getItem: (name: string) => {
+    if (typeof window === "undefined") return null;
+    return (
+      localStorage.getItem(campaignWizardStorageKey()) ??
+      localStorage.getItem(name)
+    );
+  },
+  setItem: (_name: string, value: string) => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(campaignWizardStorageKey(), value);
+  },
+  removeItem: (name: string) => {
+    if (typeof window === "undefined") return;
+    localStorage.removeItem(campaignWizardStorageKey());
+    localStorage.removeItem(name);
+  },
+};
 
 export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -130,7 +160,8 @@ export const useCampaignWizardStore = create<CampaignWizardState>()(
       reset: () => set(defaults()),
     }),
     {
-      name: "everlia-campaign-wizard-draft",
+      name: CAMPAIGN_WIZARD_STORAGE_PREFIX,
+      storage: createJSONStorage(() => scopedWizardStorage),
       partialize: (state) => ({
         step: state.step,
         templateId: state.templateId,

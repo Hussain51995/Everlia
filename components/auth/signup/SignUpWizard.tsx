@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-store";
@@ -11,29 +11,30 @@ import {
   useJoinOrganization,
   useProvisionIndependent,
   useRegisterIndependent,
-  useRegisterOrganizationRequest,
-  useRequestMembership,
   useResendVerification,
   useResolveInvitation,
   useSignUp,
-  useSubmitOrganizationRequest,
 } from "@/hooks/auth";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { SessionPayload } from "@/lib/types/auth";
-import { emailSchema, passwordSchema, signUpSchema } from "@/lib/validations/auth";
+import {
+  emailSchema,
+  passwordSchema,
+  signUpSchema,
+} from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 import { useToast } from "@/components/ui/Toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { authKeys } from "@/hooks/auth/keys";
 import { SignupProgress } from "@/components/auth/signup/SignupProgress";
 import { IndustryStep } from "@/components/auth/signup/IndustryStep";
-import { EmailStep } from "@/components/auth/signup/EmailStep";
-import { DiscoveryStep } from "@/components/auth/signup/DiscoveryStep";
 import {
   AccountSetupStep,
   type AccountSetupValues,
 } from "@/components/auth/signup/AccountSetupStep";
+import { WorkspaceStep } from "@/components/auth/signup/WorkspaceStep";
 import { EmailVerificationPending } from "@/components/auth/signup/EmailVerificationPending";
+import { clearPrivateClientState } from "@/lib/auth/clear-private-client-state";
 
 export function SignUpWizard() {
   const router = useRouter();
@@ -41,6 +42,8 @@ export function SignUpWizard() {
   const { showToast } = useToast();
   const industriesQuery = useIndustries();
   const setSession = useAuthStore((s) => s.setSession);
+  const membership = useAuthStore((s) => s.membership);
+  const sessionReady = useAuthStore((s) => s.sessionReady);
 
   const {
     signupStep,
@@ -68,12 +71,9 @@ export function SignUpWizard() {
   const signUp = useSignUp();
   const joinOrganization = useJoinOrganization();
   const registerIndependent = useRegisterIndependent();
-  const registerOrgRequest = useRegisterOrganizationRequest();
-  const requestMembership = useRequestMembership();
   const acceptInvitation = useAcceptInvitation();
   const resolveInvitation = useResolveInvitation();
   const provisionIndependent = useProvisionIndependent();
-  const submitOrgRequest = useSubmitOrganizationRequest();
   const resendVerification = useResendVerification();
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -94,22 +94,26 @@ export function SignUpWizard() {
     signUp.isPending ||
     joinOrganization.isPending ||
     registerIndependent.isPending ||
-    registerOrgRequest.isPending ||
-    requestMembership.isPending ||
     acceptInvitation.isPending ||
     resolveInvitation.isPending ||
-    provisionIndependent.isPending ||
-    submitOrgRequest.isPending;
+    provisionIndependent.isPending;
 
   const selectedIndustry = industriesQuery.data?.find((i) => i.id === industryId);
 
-  const organizationLabel =
-    selectedDiscoverableOrg?.name ??
-    (signupIntent === "independent"
-      ? "Independent workspace"
-      : signupIntent === "request_organization"
-        ? accountValues.organizationName || "New organization"
-        : null);
+  const suggestedWorkspaceName = useMemo(() => {
+    const name = [accountValues.firstName, accountValues.lastName]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(" ");
+    return name || "My workspace";
+  }, [accountValues.firstName, accountValues.lastName]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    if (membership) {
+      router.replace("/dashboard");
+    }
+  }, [membership, router, sessionReady]);
 
   const showVerificationPending = (payload: {
     emailVerificationEnabled: boolean;
@@ -145,7 +149,7 @@ export function SignUpWizard() {
     if (payload.session) {
       setSession(payload.session);
       queryClient.setQueryData(authKeys.session(), payload.session);
-      finishAuthenticated("Account created", "You are signed in.");
+      finishAuthenticated("Welcome to Everlia", "Your workspace is ready.");
       return;
     }
 
@@ -159,6 +163,7 @@ export function SignUpWizard() {
   };
 
   const signInExisting = async () => {
+    await clearPrivateClientState(queryClient);
     const data = await apiClient<{ session: SessionPayload }>(
       "/api/auth/sign-in",
       {
@@ -180,370 +185,334 @@ export function SignUpWizard() {
     setSignupStep(2);
   };
 
-  const handleEmailContinue = () => {
+  const handleAccountContinue = () => {
     setFormError(null);
     setExistingAccountHint(false);
+
     if (!industryId) {
       setFormError("Select an industry first");
       setSignupStep(1);
       return;
     }
 
-    const parsed = emailSchema.safeParse(signupEmail);
-    if (!parsed.success) {
-      setFormError(firstZodError(parsed.error, "Enter a valid email address"));
+    const parsedEmail = emailSchema.safeParse(signupEmail);
+    if (!parsedEmail.success) {
+      setFormError(firstZodError(parsedEmail.error, "Enter a valid email address"));
       return;
     }
+    setSignupEmail(parsedEmail.data);
 
-    discover.mutate(
-      { industryId, email: parsed.data },
-      {
-        onSuccess: (result) => {
-          setExistingAccountHint(false);
-          setSignupEmail(result.email ?? parsed.data);
-          setDiscoveryResult(result);
-          setSignupIntent(null);
-          setInvitationToken("");
-          setSelectedDiscoverableOrg(null);
-
-          if (result.state === "single_match") {
-            setSelectedDiscoverableOrg(result.organizations[0]);
-            setSignupIntent("join");
-          }
-
-          if (result.state === "invalid_email") {
-            setFormError(result.message);
-            return;
-          }
-
-          setSignupStep(3);
-        },
-        onError: (error) => {
-          if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
-            setExistingAccountHint(true);
-            setFormError(null);
-            return;
-          }
-          setExistingAccountHint(false);
-          setFormError(
-            error instanceof ApiClientError
-              ? error.message
-              : "Unable to look up organizations. Please try again."
-          );
-        },
-      }
-    );
-  };
-
-  const handleDiscoveryContinue = () => {
-    setFormError(null);
-    if (!discoveryResult) {
-      setFormError("Complete email discovery first");
-      setSignupStep(2);
-      return;
-    }
-
-    if (discoveryResult.state === "single_match") {
-      setSelectedDiscoverableOrg(discoveryResult.organizations[0]);
-      setSignupIntent("join");
-      setAccountMode("new");
-      setSignupStep(4);
-      return;
-    }
-
-    if (discoveryResult.state === "multiple_matches") {
-      if (invitationToken.trim()) {
-        setSignupIntent("invitation");
-        setAccountMode("new");
-        setSignupStep(4);
-        return;
-      }
-      if (!selectedDiscoverableOrg) {
-        setFormError("Select an organization or enter an invitation token");
-        return;
-      }
-      setSignupIntent("join");
-      setAccountMode("new");
-      setSignupStep(4);
-      return;
-    }
-
-    if (
-      discoveryResult.state === "no_match" ||
-      discoveryResult.state === "personal_email"
-    ) {
-      if (!signupIntent) {
-        setFormError("Choose how you want to continue");
-        return;
-      }
-      if (signupIntent === "invitation" && !invitationToken.trim()) {
-        setFormError("Enter your invitation token");
-        return;
-      }
-      setAccountMode("new");
-      setSignupStep(4);
-    }
-  };
-
-  const handleNewAccountSubmit = () => {
-    if (!industryId || !signupIntent) {
-      setFormError("Missing signup selections");
-      return;
-    }
-    if (!accountValues.termsAccepted) {
-      setFormError("Please accept the terms to continue");
-      return;
-    }
-
-    if (signupIntent === "join") {
-      if (!organizationId) {
-        setFormError("Select an organization to join");
-        return;
-      }
-      const parsed = signUpSchema.safeParse({
-        email: signupEmail,
-        password: accountValues.password,
-        firstName: accountValues.firstName,
-        lastName: accountValues.lastName,
-        phone: accountValues.phone,
-        organizationId,
-      });
-      if (!parsed.success) {
-        setFormError(firstZodError(parsed.error, "Invalid account details"));
-        return;
-      }
-
-      signUp.mutate(parsed.data, {
-        onSuccess: (data) => handleSignupCreated(data),
-        onError: (error) => {
-          if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
-            setAccountMode("existing");
-            setFormError(
-              "An account with this email already exists. Enter your password to continue."
-            );
-            return;
-          }
-          setFormError(
-            error instanceof ApiClientError
-              ? error.message
-              : "Unable to create account"
-          );
-        },
-      });
-      return;
-    }
-
-    if (signupIntent === "independent") {
-      const passwordParsed = passwordSchema.safeParse(accountValues.password);
-      if (!passwordParsed.success) {
-        setFormError(firstZodError(passwordParsed.error, "Invalid password"));
+    if (accountMode === "new") {
+      if (!accountValues.termsAccepted) {
+        setFormError("Please accept the terms to continue");
         return;
       }
       if (!accountValues.firstName.trim() || !accountValues.lastName.trim()) {
         setFormError("First and last name are required");
         return;
       }
-
-      registerIndependent.mutate(
-        {
-          industryId,
-          email: signupEmail,
-          password: accountValues.password,
-          firstName: accountValues.firstName,
-          lastName: accountValues.lastName,
-          phone: accountValues.phone || undefined,
-        },
-        {
-          onSuccess: (data) => handleSignupCreated(data),
-          onError: (error) => {
-            if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
-              setAccountMode("existing");
-              setFormError(
-                "An account with this email already exists. Sign in to continue as independent."
-              );
-              return;
-            }
-            setFormError(
-              error instanceof ApiClientError
-                ? error.message
-                : "Unable to create independent workspace"
-            );
-          },
-        }
-      );
-      return;
-    }
-
-    if (signupIntent === "request_organization") {
-      if (accountValues.organizationName.trim().length < 2) {
-        setFormError("Organization name is required");
+      const passwordParsed = passwordSchema.safeParse(accountValues.password);
+      if (!passwordParsed.success) {
+        setFormError(firstZodError(passwordParsed.error, "Invalid password"));
         return;
       }
-      registerOrgRequest.mutate(
-        {
-          industryId,
-          email: signupEmail,
-          password: accountValues.password,
-          firstName: accountValues.firstName,
-          lastName: accountValues.lastName,
-          phone: accountValues.phone || undefined,
-          organizationName: accountValues.organizationName,
-          workspaceType: "company",
-        },
-        {
-          onSuccess: (data) => {
-            showToast({
-              tone: "success",
-              title: "Request submitted",
-              description: `${data.organizationName} is pending review.`,
-            });
-            handleSignupCreated(data);
-          },
-          onError: (error) => {
-            if (error instanceof ApiClientError && error.code === "USER_EXISTS") {
-              setAccountMode("existing");
-              setFormError(
-                "An account with this email already exists. Sign in to submit an organization request."
-              );
-              return;
-            }
-            setFormError(
-              error instanceof ApiClientError
-                ? error.message
-                : "Unable to submit organization request"
-            );
-          },
-        }
-      );
-      return;
-    }
-
-    if (signupIntent === "invitation") {
-      resolveInvitation.mutate(
-        { invitationToken: invitationToken.trim() },
-        {
-          onSuccess: (resolved) => {
-            setOrganizationId(resolved.organizationId);
-            const parsed = signUpSchema.safeParse({
-              email: signupEmail,
-              password: accountValues.password,
-              firstName: accountValues.firstName,
-              lastName: accountValues.lastName,
-              phone: accountValues.phone,
-              organizationId: resolved.organizationId,
-            });
-            if (!parsed.success) {
-              setFormError(
-                firstZodError(parsed.error, "Invalid account details")
-              );
-              return;
-            }
-            signUp.mutate(parsed.data, {
-              onSuccess: (data) => handleSignupCreated(data),
-              onError: (error) => {
-                setFormError(
-                  error instanceof ApiClientError
-                    ? error.message
-                    : "Unable to create account"
-                );
-              },
-            });
-          },
-          onError: (error) => {
-            setFormError(
-              error instanceof ApiClientError
-                ? error.message
-                : "Invitation is invalid or expired"
-            );
-          },
-        }
-      );
-    }
-  };
-
-  const handleExistingAccountSubmit = async () => {
-    if (!signupIntent || !industryId) {
-      setFormError("Missing signup selections");
-      return;
-    }
-    if (!accountValues.password) {
+    } else if (!accountValues.password) {
       setFormError("Enter your password");
       return;
     }
 
+    setSignupIntent(null);
+    setInvitationToken("");
+    setSelectedDiscoverableOrg(null);
+    setDiscoveryResult(null);
+    setSignupStep(3);
+  };
+
+  const ensureDiscovery = () => {
+    if (!industryId) return;
+    if (discoveryResult?.state === "ready" || discover.isPending) return;
+    discover.mutate(
+      { industryId, email: signupEmail },
+      {
+        onSuccess: (result) => {
+          setDiscoveryResult(result);
+        },
+        onError: (error) => {
+          if (
+            error instanceof ApiClientError &&
+            error.code === "USER_EXISTS"
+          ) {
+            setDiscoveryResult({
+              state: "ready",
+              email: signupEmail,
+              domain: signupEmail.includes("@")
+                ? signupEmail.split("@")[1] ?? "existing"
+                : "existing",
+              organizations: [],
+              paths: {
+                canContinueIndependent: true,
+                canRequestOrganization: true,
+                canUseInvitation: true,
+                canJoinListedOrganization: false,
+              },
+              message:
+                "This email already has an account. Use an invitation token here, or continue with Join to sign in and search organizations.",
+            });
+            return;
+          }
+          setFormError(
+            error instanceof ApiClientError
+              ? error.message
+              : "Unable to look up organizations"
+          );
+        },
+      }
+    );
+  };
+
+  const handleChooseIntent = (intent: "join" | "independent" | "invitation") => {
+    setSignupIntent(intent);
+    setFormError(null);
+    if (intent === "join" || intent === "invitation") {
+      ensureDiscovery();
+    }
+  };
+
+  const handleWorkspaceSubmit = async () => {
+    setFormError(null);
+    if (!industryId || !signupIntent) {
+      setFormError("Choose how you want to set up your workspace");
+      return;
+    }
+
     try {
-      if (signupIntent === "join") {
-        if (!organizationId) {
-          setFormError("Select an organization to join");
+      if (signupIntent === "independent") {
+        const displayName =
+          accountValues.organizationName.trim() || suggestedWorkspaceName;
+
+        if (accountMode === "new") {
+          registerIndependent.mutate(
+            {
+              industryId,
+              email: signupEmail,
+              password: accountValues.password,
+              firstName: accountValues.firstName,
+              lastName: accountValues.lastName,
+              phone: accountValues.phone || undefined,
+              displayName,
+            },
+            {
+              onSuccess: (data) => handleSignupCreated(data),
+              onError: (error) => {
+                if (
+                  error instanceof ApiClientError &&
+                  error.code === "USER_EXISTS"
+                ) {
+                  setAccountMode("existing");
+                  setExistingAccountHint(true);
+                  setSignupStep(2);
+                  setFormError(
+                    "An account with this email already exists. Enter your password to continue."
+                  );
+                  return;
+                }
+                if (
+                  error instanceof ApiClientError &&
+                  error.code === "USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION"
+                ) {
+                  setFormError(
+                    "You already belong to an organization. Sign in to open your dashboard."
+                  );
+                  return;
+                }
+                setFormError(
+                  error instanceof ApiClientError
+                    ? error.message
+                    : "Unable to create workspace"
+                );
+              },
+            }
+          );
           return;
         }
-        const data = await joinOrganization.mutateAsync({
-          email: signupEmail,
-          password: accountValues.password,
-          organizationId,
-          ...(invitationToken.trim()
-            ? { invitationToken: invitationToken.trim() }
-            : {}),
-        });
-        finishAuthenticated(
-          data.pending
-            ? "Membership pending"
-            : data.alreadyMember
-              ? "Already a member"
-              : "Joined organization",
-          data.organizationName
-        );
-        return;
-      }
 
-      await signInExisting();
-
-      if (signupIntent === "independent") {
+        const session = await signInExisting();
+        if (session.membership || session.pendingMembership) {
+          setFormError(
+            session.membership
+              ? "You already belong to an organization. Open your dashboard instead of creating another."
+              : "You already have a pending join request. Open Pending request to manage it."
+          );
+          router.push(
+            session.pendingMembership
+              ? "/dashboard/pending-membership"
+              : "/dashboard"
+          );
+          return;
+        }
         const result = await provisionIndependent.mutateAsync({
           industryId,
+          displayName,
         });
         finishAuthenticated("Workspace ready", result.organizationName);
         return;
       }
 
-      if (signupIntent === "request_organization") {
-        if (accountValues.organizationName.trim().length < 2) {
-          setFormError("Organization name is required");
+      if (signupIntent === "invitation") {
+        if (!invitationToken.trim()) {
+          setFormError("Enter your invitation token");
           return;
         }
-        const result = await submitOrgRequest.mutateAsync({
-          industryId,
-          name: accountValues.organizationName,
-          workspaceType: "company",
-        });
-        finishAuthenticated("Request submitted", result.requestedName);
+
+        if (accountMode === "existing") {
+          await signInExisting();
+          try {
+            const result = await acceptInvitation.mutateAsync({
+              invitationToken: invitationToken.trim(),
+            });
+            finishAuthenticated("Invitation accepted", result.organizationName);
+          } catch (error) {
+            if (
+              error instanceof ApiClientError &&
+              error.code === "USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION"
+            ) {
+              setFormError(
+                "You already belong to an organization, so this invitation cannot be used."
+              );
+              return;
+            }
+            throw error;
+          }
+          return;
+        }
+
+        resolveInvitation.mutate(
+          { invitationToken: invitationToken.trim() },
+          {
+            onSuccess: (resolved) => {
+              setOrganizationId(resolved.organizationId);
+              const parsed = signUpSchema.safeParse({
+                email: signupEmail,
+                password: accountValues.password,
+                firstName: accountValues.firstName,
+                lastName: accountValues.lastName,
+                phone: accountValues.phone,
+                organizationId: resolved.organizationId,
+              });
+              if (!parsed.success) {
+                setFormError(
+                  firstZodError(parsed.error, "Invalid account details")
+                );
+                return;
+              }
+              signUp.mutate(parsed.data, {
+                onSuccess: (data) => handleSignupCreated(data),
+                onError: (error) => {
+                  setFormError(
+                    error instanceof ApiClientError
+                      ? error.message
+                      : "Unable to create account"
+                  );
+                },
+              });
+            },
+            onError: (error) => {
+              setFormError(
+                error instanceof ApiClientError
+                  ? error.message
+                  : "Invitation is invalid or expired"
+              );
+            },
+          }
+        );
         return;
       }
 
-      if (signupIntent === "invitation") {
-        const result = await acceptInvitation.mutateAsync({
-          invitationToken: invitationToken.trim(),
-        });
-        finishAuthenticated("Invitation accepted", result.organizationName);
+      // join
+      if (accountMode === "existing" && !organizationId) {
+        await signInExisting();
+        resetSignupWizard();
+        router.push("/dashboard/join-organization");
+        router.refresh();
+        return;
       }
+
+      if (!organizationId || !selectedDiscoverableOrg) {
+        setFormError("Select an organization to join, or use an invitation");
+        return;
+      }
+
+      if (accountMode === "new") {
+        const parsed = signUpSchema.safeParse({
+          email: signupEmail,
+          password: accountValues.password,
+          firstName: accountValues.firstName,
+          lastName: accountValues.lastName,
+          phone: accountValues.phone,
+          organizationId,
+        });
+        if (!parsed.success) {
+          setFormError(firstZodError(parsed.error, "Invalid account details"));
+          return;
+        }
+        signUp.mutate(parsed.data, {
+          onSuccess: (data) => handleSignupCreated(data),
+          onError: (error) => {
+            if (
+              error instanceof ApiClientError &&
+              error.code === "USER_EXISTS"
+            ) {
+              setAccountMode("existing");
+              setExistingAccountHint(true);
+              setSignupStep(2);
+              setFormError(
+                "An account with this email already exists. Enter your password to continue."
+              );
+              return;
+            }
+            setFormError(
+              error instanceof ApiClientError
+                ? error.message
+                : "Unable to create account"
+            );
+          },
+        });
+        return;
+      }
+
+      const data = await joinOrganization.mutateAsync({
+        email: signupEmail,
+        password: accountValues.password,
+        organizationId,
+      });
+      finishAuthenticated(
+        data.pending
+          ? "Request sent"
+          : data.alreadyMember
+            ? "Already a member"
+            : "Joined organization",
+        data.pending
+          ? "An administrator must approve your request before you can access the workspace."
+          : data.organizationName
+      );
     } catch (error) {
+      if (
+        error instanceof ApiClientError &&
+        error.code === "USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION"
+      ) {
+        setFormError(
+          "You already belong to an organization. Sign in to open your dashboard."
+        );
+        return;
+      }
       setFormError(
         error instanceof ApiClientError
           ? error.message
           : error instanceof Error
             ? error.message
-            : "Unable to continue with existing account"
+            : "Unable to continue"
       );
     }
-  };
-
-  const handleAccountSubmit = () => {
-    setFormError(null);
-    if (accountMode === "new") {
-      handleNewAccountSubmit();
-      return;
-    }
-    void handleExistingAccountSubmit();
   };
 
   if (awaitingConfirmation) {
@@ -588,7 +557,7 @@ export function SignUpWizard() {
       {selectedIndustry && signupStep > 1 ? (
         <p className="mb-4 text-[11px] font-semibold uppercase tracking-wide text-[#557393]">
           {selectedIndustry.name}
-          {signupEmail ? ` · ${signupEmail}` : ""}
+          {signupEmail && signupStep > 2 ? ` · ${signupEmail}` : ""}
         </p>
       ) : null}
 
@@ -605,32 +574,50 @@ export function SignUpWizard() {
       ) : null}
 
       {signupStep === 2 ? (
-        <EmailStep
+        <AccountSetupStep
           email={signupEmail}
+          mode={accountMode}
+          values={accountValues}
           error={formError}
-          existingAccount={existingAccountHint}
-          isLoading={discover.isPending}
+          existingAccountHint={existingAccountHint}
+          isSubmitting={false}
           onEmailChange={(value) => {
             setSignupEmail(value);
             setFormError(null);
             setExistingAccountHint(false);
           }}
-          onContinue={handleEmailContinue}
-          onBack={() => {
+          onChange={(patch) =>
+            setAccountValues((prev) => ({ ...prev, ...patch }))
+          }
+          onModeChange={(mode) => {
+            setAccountMode(mode);
             setFormError(null);
             setExistingAccountHint(false);
+            setAccountValues((prev) => ({ ...prev, password: "" }));
+          }}
+          onContinue={handleAccountContinue}
+          onBack={() => {
+            setFormError(null);
             setSignupStep(1);
           }}
         />
       ) : null}
 
-      {signupStep === 3 && discoveryResult ? (
-        <DiscoveryStep
+      {signupStep === 3 ? (
+        <WorkspaceStep
+          industryName={selectedIndustry?.name ?? null}
           discovery={discoveryResult}
+          isDiscovering={discover.isPending}
           selectedOrg={selectedDiscoverableOrg}
           invitationToken={invitationToken}
           intent={signupIntent}
+          workspaceName={accountValues.organizationName}
+          suggestedWorkspaceName={suggestedWorkspaceName}
           error={formError}
+          isSubmitting={isSubmitting}
+          onWorkspaceNameChange={(name) =>
+            setAccountValues((prev) => ({ ...prev, organizationName: name }))
+          }
           onSelectOrg={(org) => {
             setFormError(null);
             setSelectedDiscoverableOrg(org);
@@ -640,11 +627,10 @@ export function SignUpWizard() {
             setInvitationToken(token);
             setFormError(null);
           }}
-          onChooseIntent={(intent) => {
-            setSignupIntent(intent);
-            setFormError(null);
+          onChooseIntent={handleChooseIntent}
+          onSubmit={() => {
+            void handleWorkspaceSubmit();
           }}
-          onContinue={handleDiscoveryContinue}
           onBack={() => {
             setFormError(null);
             setSignupStep(2);
@@ -652,34 +638,12 @@ export function SignUpWizard() {
         />
       ) : null}
 
-      {signupStep === 4 && signupIntent ? (
-        <AccountSetupStep
-          email={signupEmail}
-          mode={accountMode}
-          intent={signupIntent}
-          organizationLabel={organizationLabel}
-          values={accountValues}
-          error={formError}
-          isSubmitting={isSubmitting}
-          onChange={(patch) =>
-            setAccountValues((prev) => ({ ...prev, ...patch }))
-          }
-          onModeChange={(mode) => {
-            setAccountMode(mode);
-            setFormError(null);
-            setAccountValues((prev) => ({ ...prev, password: "" }));
-          }}
-          onSubmit={handleAccountSubmit}
-          onBack={() => {
-            setFormError(null);
-            setSignupStep(3);
-          }}
-        />
-      ) : null}
-
       <p className="mt-6 text-center text-xs text-[#557393]">
         Already have an account?{" "}
-        <Link href="/sign-in" className="font-bold text-[#38B2D1] hover:underline">
+        <Link
+          href="/sign-in"
+          className="font-bold text-[#38B2D1] hover:underline"
+        >
           Sign in
         </Link>
       </p>
