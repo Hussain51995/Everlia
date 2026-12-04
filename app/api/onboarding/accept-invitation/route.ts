@@ -9,6 +9,7 @@ import {
   getAuthenticatedUser,
   isPlatformAdmin,
 } from "@/lib/auth/platform-admin";
+import { setProfileWorkEmail } from "@/lib/auth/profile-work-email";
 import { getSessionPayload } from "@/lib/auth/session";
 import { findValidInvitationByToken } from "@/lib/onboarding/invitations";
 import { requestOrganizationMembership } from "@/lib/onboarding/membership";
@@ -80,6 +81,8 @@ export async function POST(request: Request) {
         403
       );
     }
+
+    await setProfileWorkEmail(user.id, parsed.data.workEmail);
 
     if (
       result.activation === "active" ||

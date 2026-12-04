@@ -78,6 +78,7 @@ async function createAuthUser(params: {
   firstName: string;
   lastName: string;
   phone?: string;
+  workEmail?: string;
   organizationId: string;
   emailConfirm: boolean;
 }) {
@@ -90,6 +91,7 @@ async function createAuthUser(params: {
       first_name: params.firstName,
       last_name: params.lastName,
       phone: params.phone || null,
+      work_email: params.workEmail?.trim().toLowerCase() || null,
       organization_id: params.organizationId,
     },
   });
@@ -137,6 +139,7 @@ export async function registerIndependentAccount(params: {
   firstName: string;
   lastName: string;
   phone?: string;
+  workEmail?: string;
   displayName?: string;
 }): Promise<RegisterAccountResult> {
   await assertActiveIndustry(params.industryId);
@@ -165,6 +168,7 @@ export async function registerIndependentAccount(params: {
       firstName: params.firstName,
       lastName: params.lastName,
       phone: params.phone,
+      workEmail: params.workEmail,
       organizationId: org.id,
       emailConfirm: !emailVerificationEnabled,
     });
@@ -216,6 +220,7 @@ export async function registerOrganizationRequestAccount(params: {
   firstName: string;
   lastName: string;
   phone?: string;
+  workEmail?: string;
   organizationName: string;
   domain?: string;
   workspaceType: "company" | "team";
@@ -245,6 +250,7 @@ export async function registerOrganizationRequestAccount(params: {
       firstName: params.firstName,
       lastName: params.lastName,
       phone: params.phone,
+      workEmail: params.workEmail,
       organizationId: org.id,
       emailConfirm: !emailVerificationEnabled,
     });

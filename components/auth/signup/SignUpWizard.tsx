@@ -89,6 +89,7 @@ export function SignUpWizard() {
     organizationName: "",
     termsAccepted: true,
   });
+  const [workEmail, setWorkEmail] = useState("");
 
   const isSubmitting =
     signUp.isPending ||
@@ -299,6 +300,7 @@ export function SignUpWizard() {
               firstName: accountValues.firstName,
               lastName: accountValues.lastName,
               phone: accountValues.phone || undefined,
+              workEmail: workEmail || undefined,
               displayName,
             },
             {
@@ -353,6 +355,7 @@ export function SignUpWizard() {
         const result = await provisionIndependent.mutateAsync({
           industryId,
           displayName,
+          workEmail: workEmail || undefined,
         });
         finishAuthenticated("Workspace ready", result.organizationName);
         return;
@@ -369,6 +372,7 @@ export function SignUpWizard() {
           try {
             const result = await acceptInvitation.mutateAsync({
               invitationToken: invitationToken.trim(),
+              workEmail: workEmail || undefined,
             });
             finishAuthenticated("Invitation accepted", result.organizationName);
           } catch (error) {
@@ -397,6 +401,7 @@ export function SignUpWizard() {
                 firstName: accountValues.firstName,
                 lastName: accountValues.lastName,
                 phone: accountValues.phone,
+                workEmail,
                 organizationId: resolved.organizationId,
               });
               if (!parsed.success) {
@@ -449,6 +454,7 @@ export function SignUpWizard() {
           firstName: accountValues.firstName,
           lastName: accountValues.lastName,
           phone: accountValues.phone,
+          workEmail,
           organizationId,
         });
         if (!parsed.success) {
@@ -484,6 +490,7 @@ export function SignUpWizard() {
         email: signupEmail,
         password: accountValues.password,
         organizationId,
+        workEmail: workEmail || undefined,
       });
       finishAuthenticated(
         data.pending
@@ -613,11 +620,13 @@ export function SignUpWizard() {
           intent={signupIntent}
           workspaceName={accountValues.organizationName}
           suggestedWorkspaceName={suggestedWorkspaceName}
+          workEmail={workEmail}
           error={formError}
           isSubmitting={isSubmitting}
           onWorkspaceNameChange={(name) =>
             setAccountValues((prev) => ({ ...prev, organizationName: name }))
           }
+          onWorkEmailChange={setWorkEmail}
           onSelectOrg={(org) => {
             setFormError(null);
             setSelectedDiscoverableOrg(org);

@@ -44,6 +44,7 @@ export type Profile = {
   first_name: string | null;
   last_name: string | null;
   phone: string | null;
+  work_email?: string | null;
 };
 
 export type OrganizationMembership = {

@@ -27,9 +27,11 @@ type WorkspaceStepProps = {
   intent: SignupIntent | null;
   workspaceName: string;
   suggestedWorkspaceName: string;
+  workEmail: string;
   error: string | null;
   isSubmitting: boolean;
   onWorkspaceNameChange: (name: string) => void;
+  onWorkEmailChange: (email: string) => void;
   onSelectOrg: (org: DiscoverableOrganizationSummary) => void;
   onInvitationTokenChange: (token: string) => void;
   onChooseIntent: (intent: SignupIntent) => void;
@@ -46,9 +48,11 @@ export function WorkspaceStep({
   intent,
   workspaceName,
   suggestedWorkspaceName,
+  workEmail,
   error,
   isSubmitting,
   onWorkspaceNameChange,
+  onWorkEmailChange,
   onSelectOrg,
   onInvitationTokenChange,
   onChooseIntent,
@@ -96,6 +100,26 @@ export function WorkspaceStep({
           onClick={() => onChooseIntent("join")}
         />
       </div>
+
+      {createSelected || joinSelected ? (
+        <div>
+          <label htmlFor="work-email" className={fieldLabelClass}>
+            Work email{" "}
+            <span className="font-medium normal-case tracking-normal text-[#557393]">
+              (optional)
+            </span>
+          </label>
+          <input
+            id="work-email"
+            type="email"
+            value={workEmail}
+            onChange={(e) => onWorkEmailChange(e.target.value)}
+            placeholder="you@company.com"
+            className={textInputNoIconClass}
+            autoComplete="email"
+          />
+        </div>
+      ) : null}
 
       {createSelected ? (
         <div className="space-y-3 rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] p-4">

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { emailSchema, uuidSchema } from "@/lib/validations/auth";
+import {
+  emailSchema,
+  optionalWorkEmailSchema,
+  uuidSchema,
+} from "@/lib/validations/auth";
 
 export const discoverOrganizationsSchema = z.object({
   industryId: uuidSchema,
@@ -27,15 +31,18 @@ export const provisionIndependentSchema = z.object({
     .max(120)
     .optional()
     .or(z.literal("")),
+  workEmail: optionalWorkEmailSchema,
 });
 
 export const requestMembershipSchema = z.object({
   organizationId: uuidSchema,
   invitationToken: z.string().trim().min(16).max(200).optional(),
+  workEmail: optionalWorkEmailSchema,
 });
 
 export const acceptInvitationSchema = z.object({
   invitationToken: z.string().trim().min(16, "Invitation token is required").max(200),
+  workEmail: optionalWorkEmailSchema,
 });
 
 export const createOrganizationInvitationSchema = z.object({

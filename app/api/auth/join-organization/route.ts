@@ -10,6 +10,7 @@ import {
   getAuthenticatedUser,
   isPlatformAdmin,
 } from "@/lib/auth/platform-admin";
+import { setProfileWorkEmail } from "@/lib/auth/profile-work-email";
 import { getSessionPayload } from "@/lib/auth/session";
 import { requestOrganizationMembership } from "@/lib/onboarding/membership";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +28,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const { organizationId, email, password, invitationToken } = parsed.data;
+    const { organizationId, email, password, invitationToken, workEmail } =
+      parsed.data;
     let userId: string | null = null;
 
     if (email && password) {
@@ -79,6 +81,8 @@ export async function POST(request: Request) {
         403
       );
     }
+
+    await setProfileWorkEmail(userId, workEmail);
 
     if (
       result.activation === "active" ||

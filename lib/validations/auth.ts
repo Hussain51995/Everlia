@@ -16,12 +16,24 @@ export const signInSchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
+export const optionalWorkEmailSchema = z
+  .string()
+  .trim()
+  .max(320)
+  .optional()
+  .or(z.literal(""))
+  .refine(
+    (value) => !value || emailSchema.safeParse(value).success,
+    "Enter a valid work email"
+  );
+
 export const signUpSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
   firstName: z.string().trim().min(1, "First name is required").max(100),
   lastName: z.string().trim().min(1, "Last name is required").max(100),
   phone: z.string().trim().max(40).optional().or(z.literal("")),
+  workEmail: optionalWorkEmailSchema,
   organizationId: uuidSchema,
 });
 
@@ -31,6 +43,7 @@ export const joinOrganizationSchema = z
     email: emailSchema.optional(),
     password: z.string().min(1).optional(),
     invitationToken: z.string().trim().min(16).max(200).optional(),
+    workEmail: optionalWorkEmailSchema,
   })
   .superRefine((value, ctx) => {
     const hasEmail = Boolean(value.email);

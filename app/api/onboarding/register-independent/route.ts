@@ -10,7 +10,12 @@ import {
   getClientIp,
   hashRateLimitIdentity,
 } from "@/lib/onboarding/rate-limit";
-import { emailSchema, passwordSchema, uuidSchema } from "@/lib/validations/auth";
+import {
+  emailSchema,
+  optionalWorkEmailSchema,
+  passwordSchema,
+  uuidSchema,
+} from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 import { z } from "zod";
 
@@ -21,6 +26,7 @@ const schema = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   phone: z.string().trim().max(40).optional().or(z.literal("")),
+  workEmail: optionalWorkEmailSchema,
   displayName: z.string().trim().max(120).optional().or(z.literal("")),
 });
 
@@ -53,6 +59,7 @@ export async function POST(request: Request) {
       firstName: parsed.data.firstName,
       lastName: parsed.data.lastName,
       phone: parsed.data.phone || undefined,
+      workEmail: parsed.data.workEmail || undefined,
       displayName: parsed.data.displayName || undefined,
     });
 

@@ -24,6 +24,7 @@ export function useRegisterIndependent() {
       firstName: string;
       lastName: string;
       phone?: string;
+      workEmail?: string;
       displayName?: string;
     }) =>
       apiClient<{
@@ -63,7 +64,7 @@ export function useRequestMembership() {
 
 export function useAcceptInvitation() {
   return useMutation({
-    mutationFn: (input: { invitationToken: string }) =>
+    mutationFn: (input: { invitationToken: string; workEmail?: string }) =>
       apiClient<{
         activation: string;
         organizationId: string;
@@ -95,7 +96,11 @@ export function useResolveInvitation() {
 
 export function useProvisionIndependent() {
   return useMutation({
-    mutationFn: (input: { industryId: string; displayName?: string }) =>
+    mutationFn: (input: {
+      industryId: string;
+      displayName?: string;
+      workEmail?: string;
+    }) =>
       apiClient<{
         organizationId: string;
         organizationName: string;

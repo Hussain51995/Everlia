@@ -81,7 +81,7 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, first_name, last_name, phone")
+    .select("id, first_name, last_name, phone, work_email")
     .eq("id", user.id)
     .maybeSingle();
 
