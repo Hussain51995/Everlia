@@ -122,12 +122,9 @@ export const createOrganizationSchema = z.object({
   slug: z.string().trim().min(1).max(60).optional().or(z.literal("")),
   isActive: z.boolean().optional(),
   domain: z.string().trim().min(3).max(253).optional().or(z.literal("")),
-  workspaceType: z.enum(["company", "team"]).optional().default("company"),
-  joinPolicy: z
-    .enum(["approval_required", "invite_only"])
-    .optional()
-    .default("approval_required"),
-  markDomainVerified: z.boolean().optional().default(true),
+  workspaceType: z.enum(["company", "team"]).optional(),
+  joinPolicy: z.enum(["approval_required", "invite_only"]).optional(),
+  markDomainVerified: z.boolean().optional(),
 });
 
 export const updateOrganizationSchema = z
@@ -172,7 +169,7 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 export type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 export type SetupPasswordInput = z.infer<typeof setupPasswordSchema>;
-export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
+export type CreateOrganizationInput = z.input<typeof createOrganizationSchema>;
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
 export type CreateIndustryInput = z.infer<typeof createIndustrySchema>;
 export type UpdateIndustryInput = z.infer<typeof updateIndustrySchema>;

@@ -10,39 +10,74 @@ import type {
 
 export { getAppUrl } from "@/lib/app-url";
 
-type MembershipRow = OrganizationMembership & {
-  created_at?: string | null;
-  organization?: {
-    id: string;
-    name: string;
-    slug: string;
-    industry_id?: string;
-    industry?: {
-      id: string;
-      name: string;
-      slug: string;
-    } | null;
-  } | null;
+type IndustryRef = {
+  id: string;
+  name: string;
+  slug: string;
 };
 
-function normalizeMembership(row: MembershipRow): OrganizationMembership {
-  const organization = row.organization
-    ? {
-        id: row.organization.id,
-        name: row.organization.name,
-        slug: row.organization.slug,
-        industry_id: row.organization.industry_id,
-        industry: row.organization.industry ?? null,
-      }
-    : null;
+type MembershipOrg = {
+  id: string;
+  name: string;
+  slug: string;
+  industry_id?: string;
+  industry?: IndustryRef | IndustryRef[] | null;
+};
 
+type MembershipRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  role: OrganizationMembership["role"];
+  status: OrganizationMembership["status"];
+  created_at?: string | null;
+  organization?: MembershipOrg | MembershipOrg[] | null;
+};
+
+function unwrapRelation<T>(value: T | T[] | null | undefined): T | null {
+  if (value == null) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function normalizeOrganization(
+  value: MembershipRow["organization"]
+): NonNullable<OrganizationMembership["organization"]> | null {
+  const organization = unwrapRelation(value);
+  if (!organization) return null;
+
+  const industry = unwrapRelation(organization.industry);
+
+  return {
+    id: organization.id,
+    name: organization.name,
+    slug: organization.slug,
+    industry_id: organization.industry_id,
+    industry: industry
+      ? {
+          id: industry.id,
+          name: industry.name,
+          slug: industry.slug,
+        }
+      : null,
+  };
+}
+
+function asMembershipRows(rows: unknown): MembershipRow[] {
+  return (Array.isArray(rows) ? rows : []) as MembershipRow[];
+}
+
+function asMembershipRow(row: unknown): MembershipRow | null {
+  return row ? (row as MembershipRow) : null;
+}
+
+function normalizeMembership(row: MembershipRow): OrganizationMembership {
   return {
     id: row.id,
     organization_id: row.organization_id,
     user_id: row.user_id,
     role: row.role,
     status: row.status,
-    organization,
+    organization: normalizeOrganization(row.organization),
   };
 }
 
@@ -53,15 +88,7 @@ function normalizePending(row: MembershipRow): PendingMembershipSummary {
     status: "pending",
     role: row.role,
     created_at: row.created_at ?? null,
-    organization: row.organization
-      ? {
-          id: row.organization.id,
-          name: row.organization.name,
-          slug: row.organization.slug,
-          industry_id: row.organization.industry_id,
-          industry: row.organization.industry ?? null,
-        }
-      : null,
+    organization: normalizeOrganization(row.organization),
   };
 }
 
@@ -131,9 +158,7 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
     .eq("status", "active")
     .order("created_at", { ascending: true });
 
-  const memberships = ((activeRows as MembershipRow[] | null) ?? []).map(
-    normalizeMembership
-  );
+  const memberships = asMembershipRows(activeRows).map(normalizeMembership);
 
   const cookieOrgId = getActiveOrganizationIdFromCookie();
   const activeFromCookie = cookieOrgId
@@ -156,8 +181,9 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
       .limit(1)
       .maybeSingle();
 
-    if (pendingRow) {
-      pendingMembership = normalizePending(pendingRow as MembershipRow);
+    const pending = asMembershipRow(pendingRow);
+    if (pending) {
+      pendingMembership = normalizePending(pending);
     }
   }
 
