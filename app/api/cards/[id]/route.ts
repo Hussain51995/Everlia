@@ -35,6 +35,7 @@ export async function GET(_request: Request, { params }: Params) {
       )
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (error) {
@@ -92,6 +93,7 @@ export async function PATCH(request: Request, { params }: Params) {
       .select("id, status")
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (!existing) {
@@ -114,6 +116,7 @@ export async function PATCH(request: Request, { params }: Params) {
         .select("id")
         .eq("id", parsed.data.customer_id)
         .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
         .maybeSingle();
 
       if (!customer) {
@@ -138,6 +141,7 @@ export async function PATCH(request: Request, { params }: Params) {
       .update(updates)
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .select(
         `
         *,
@@ -178,6 +182,7 @@ export async function DELETE(_request: Request, { params }: Params) {
       .select("id, status")
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (lookupError) {
@@ -206,6 +211,7 @@ export async function DELETE(_request: Request, { params }: Params) {
       .delete()
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .select("id")
       .maybeSingle();
 

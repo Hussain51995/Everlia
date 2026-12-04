@@ -52,6 +52,7 @@ export async function PATCH(request: Request, { params }: Params) {
       .update(updates)
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .select("*")
       .maybeSingle();
 
@@ -93,6 +94,7 @@ export async function DELETE(_request: Request, { params }: Params) {
       .delete()
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .select("id")
       .maybeSingle();
 

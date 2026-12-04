@@ -15,7 +15,7 @@ export function OrganizationCard({
   organization,
   selected = false,
   onSelect,
-  selectable = false,
+  selectable = Boolean(onSelect),
 }: OrganizationCardProps) {
   const content = (
     <>
@@ -39,8 +39,10 @@ export function OrganizationCard({
           ) : null}
         </span>
         <span className="mt-0.5 block text-[11px] text-[#557393]">
-          {joinPolicyLabel(organization.joinPolicy)} · matched{" "}
-          <span className="font-semibold">{organization.matchedDomain}</span>
+          {joinPolicyLabel(organization.joinPolicy)}
+          {organization.workspaceType
+            ? ` · ${organization.workspaceType}`
+            : ""}
         </span>
       </span>
     </>

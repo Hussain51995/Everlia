@@ -40,6 +40,7 @@ export async function GET(request: Request) {
       `
       )
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .order("created_at", { ascending: false });
 
     if (status) {
@@ -131,6 +132,7 @@ export async function POST(request: Request) {
       .from("customers")
       .select("id")
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .in("id", input.customerIds);
 
     if (customerError) {
@@ -168,6 +170,7 @@ export async function POST(request: Request) {
       organizationId: ctx.organizationId,
       campaignId: campaign.id,
       customerIds: input.customerIds,
+      ownerId: ctx.user.id,
     });
 
     await replaceCampaignOccasions({

@@ -40,7 +40,7 @@ export async function POST(request: Request, { params }: Params) {
 
     const { data: card } = await admin
       .from("greeting_cards")
-      .select("id, status")
+      .select("id, status, created_by, organization_id")
       .eq("id", transaction.greeting_card_id)
       .maybeSingle();
 

@@ -3,12 +3,7 @@ import type {
   OrganizationWorkspaceType,
 } from "@/lib/types/auth";
 
-export type DiscoveryState =
-  | "single_match"
-  | "multiple_matches"
-  | "no_match"
-  | "personal_email"
-  | "invalid_email";
+export type DiscoveryState = "ready" | "invalid_email";
 
 export type DiscoverableOrganizationSummary = {
   id: string;
@@ -17,17 +12,15 @@ export type DiscoverableOrganizationSummary = {
   industryId: string;
   workspaceType: OrganizationWorkspaceType;
   joinPolicy: OrganizationJoinPolicy;
-  matchedDomain: string;
+  /** Optional metadata only — never used for membership eligibility. */
+  matchedDomain: string | null;
 };
 
-export type DiscoveryNoMatchPaths = {
+export type DiscoveryReadyPaths = {
+  canContinueIndependent: true;
   canRequestOrganization: true;
-  canContinueIndependent: true;
-};
-
-export type DiscoveryPersonalEmailPaths = {
-  canContinueIndependent: true;
   canUseInvitation: true;
+  canJoinListedOrganization: boolean;
 };
 
 export type DiscoveryResult =
@@ -39,39 +32,11 @@ export type DiscoveryResult =
       message: string;
     }
   | {
-      state: "personal_email";
-      email: string;
-      domain: string;
-      organizations: [];
-      paths: DiscoveryPersonalEmailPaths;
-      message: string;
-    }
-  | {
-      state: "no_match";
-      email: string;
-      domain: string;
-      organizations: [];
-      paths: DiscoveryNoMatchPaths;
-      message: string;
-    }
-  | {
-      state: "single_match";
-      email: string;
-      domain: string;
-      organizations: [DiscoverableOrganizationSummary];
-      preselectedOrganizationId: string;
-      joinPolicy: OrganizationJoinPolicy;
-      requiresVerifiedIdentity: true;
-      message: string;
-    }
-  | {
-      state: "multiple_matches";
+      state: "ready";
       email: string;
       domain: string;
       organizations: DiscoverableOrganizationSummary[];
-      requiresSelection: true;
-      requiresInvitationForDisambiguation: true;
-      requiresVerifiedIdentity: true;
+      paths: DiscoveryReadyPaths;
       message: string;
     };
 
@@ -79,6 +44,7 @@ export type MembershipActivation =
   | "active"
   | "pending"
   | "already_member"
+  | "already_has_organization"
   | "invitation_required"
   | "domain_mismatch"
   | "email_unverified";
@@ -102,6 +68,6 @@ export type OrganizationRequestSubmitResult = {
 export type IndependentWorkspaceResult = {
   organizationId: string;
   organizationName: string;
-  workspaceType: "independent";
+  workspaceType: "company";
   role: "owner";
 };

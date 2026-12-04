@@ -1,4 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  OrganizationAssociationError,
+  isOrganizationAssociationError,
+} from "@/lib/onboarding/membership-guard";
 import type { IndependentWorkspaceResult } from "@/lib/types/onboarding";
 
 export async function provisionIndependentWorkspace(params: {
@@ -29,6 +33,9 @@ export async function provisionIndependentWorkspace(params: {
   });
 
   if (error) {
+    if (isOrganizationAssociationError(error)) {
+      throw new OrganizationAssociationError();
+    }
     throw new Error(error.message);
   }
 
@@ -39,8 +46,8 @@ export async function provisionIndependentWorkspace(params: {
 
   return {
     organizationId: row.id as string,
-    organizationName: (row.name as string) ?? "Independent Workspace",
-    workspaceType: "independent",
+    organizationName: (row.name as string) ?? "My Organization",
+    workspaceType: "company",
     role: "owner",
   };
 }

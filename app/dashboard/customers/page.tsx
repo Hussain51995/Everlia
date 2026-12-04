@@ -575,7 +575,7 @@ function CustomersPageContent() {
         </div>
       ) : (customers ?? []).length === 0 ? (
         <div className="rounded-3xl border border-dashed border-[#C4EBF2] bg-white p-10 text-center text-sm text-[#557393]">
-          No customers yet. Add a recipient to send your first card.
+          No customers yet. Add your first recipient to start sending cards.
         </div>
       ) : (
         <div className="overflow-hidden rounded-3xl border border-[#C4EBF2] bg-white">

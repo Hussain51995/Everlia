@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
+import { isOrganizationAssociationError } from "@/lib/onboarding/membership-guard";
 import type { OrganizationJoinPolicy } from "@/lib/types/auth";
 
 export type ActivatedMembership = {
@@ -14,7 +14,6 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
   userEmail: string | null;
 }): Promise<ActivatedMembership[]> {
   const admin = createAdminClient();
-  const domain = extractEmailDomain(params.userEmail ?? "");
 
   const { data: pendingRows, error } = await admin
     .from("organization_members")
@@ -22,12 +21,14 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
       `
       id,
       organization_id,
+      role,
       status,
       organization:organizations (
         id,
         join_policy,
         is_active,
-        onboarding_status
+        onboarding_status,
+        created_by
       )
     `
     )
@@ -53,9 +54,30 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
       continue;
     }
 
-    const policy = org.join_policy as OrganizationJoinPolicy;
+    let isCreatorOwner =
+      row.role === "owner" || org.created_by === params.userId;
 
-    if (policy === "approval_required") {
+    if (!isCreatorOwner) {
+      const { count: ownerCount, error: ownerCountError } = await admin
+        .from("organization_members")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", row.organization_id)
+        .eq("role", "owner")
+        .in("status", ["active", "pending", "suspended", "inactive"]);
+
+      if (ownerCountError) {
+        throw new Error(ownerCountError.message);
+      }
+      if ((ownerCount ?? 0) === 0) {
+        isCreatorOwner = true;
+      }
+    }
+
+    const rawPolicy = org.join_policy as OrganizationJoinPolicy;
+    const policy =
+      rawPolicy === "verified_domain" ? "approval_required" : rawPolicy;
+
+    if (policy === "approval_required" && !isCreatorOwner) {
       results.push({
         organizationId: row.organization_id as string,
         membershipId: row.id as string,
@@ -65,63 +87,43 @@ export async function activatePendingMembershipsForVerifiedUser(params: {
       continue;
     }
 
-    if (policy === "verified_domain") {
-      const { data: verifiedDomains, error: domainsError } = await admin
-        .from("organization_domains")
-        .select("id, domain")
-        .eq("organization_id", row.organization_id)
-        .eq("verification_status", "verified");
-
-      if (domainsError) throw new Error(domainsError.message);
-
-      const hasVerifiedDomains = (verifiedDomains?.length ?? 0) > 0;
-      if (!hasVerifiedDomains) {
-        results.push({
-          organizationId: row.organization_id as string,
-          membershipId: row.id as string,
-          activated: false,
-          reason: "domain_verification_required",
-        });
-        continue;
-      }
-
-      if (!domain) {
-        results.push({
-          organizationId: row.organization_id as string,
-          membershipId: row.id as string,
-          activated: false,
-          reason: "missing_email_domain",
-        });
-        continue;
-      }
-
-      const matched = verifiedDomains!.some((d) => d.domain === domain);
-      if (!matched) {
-        results.push({
-          organizationId: row.organization_id as string,
-          membershipId: row.id as string,
-          activated: false,
-          reason: "domain_mismatch",
-        });
-        continue;
-      }
+    const patch: { status: "active"; role?: "owner" } = { status: "active" };
+    if (isCreatorOwner && row.role !== "owner") {
+      patch.role = "owner";
     }
 
     const { error: updateError } = await admin
       .from("organization_members")
-      .update({ status: "active" })
+      .update(patch)
       .eq("id", row.id)
       .eq("status", "pending");
 
     if (updateError) {
+      if (isOrganizationAssociationError(updateError)) {
+        results.push({
+          organizationId: row.organization_id as string,
+          membershipId: row.id as string,
+          activated: false,
+          reason: "already_has_organization",
+        });
+        continue;
+      }
       throw new Error(updateError.message);
+    }
+
+    if (isCreatorOwner && !org.created_by) {
+      await admin
+        .from("organizations")
+        .update({ created_by: params.userId })
+        .eq("id", row.organization_id)
+        .is("created_by", null);
     }
 
     results.push({
       organizationId: row.organization_id as string,
       membershipId: row.id as string,
       activated: true,
-      reason: "verified_identity",
+      reason: isCreatorOwner ? "creator_owner_activated" : "verified_identity",
     });
   }
 

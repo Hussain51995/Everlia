@@ -42,13 +42,11 @@ export async function POST(request: Request) {
     }
 
     const supabase = createClient();
-    const { data: membership, error } = await supabase
+    const { data: memberships, error } = await supabase
       .from("organization_members")
-      .select("id")
+      .select("id, organization_id")
       .eq("user_id", user.id)
-      .eq("organization_id", parsed.data.organizationId)
-      .eq("status", "active")
-      .maybeSingle();
+      .eq("status", "active");
 
     if (error) {
       return apiError(
@@ -57,7 +55,8 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!membership) {
+    const rows = memberships ?? [];
+    if (rows.length === 0) {
       return apiError(
         {
           code: "NOT_A_MEMBER",
@@ -67,7 +66,22 @@ export async function POST(request: Request) {
       );
     }
 
-    setActiveOrganizationCookie(parsed.data.organizationId);
+    const sole = rows[0]!;
+    if (
+      rows.length > 1 ||
+      sole.organization_id !== parsed.data.organizationId
+    ) {
+      return apiError(
+        {
+          code: "ORGANIZATION_SWITCHING_DISABLED",
+          message:
+            "Organization switching is not supported. You may belong to only one organization.",
+        },
+        403
+      );
+    }
+
+    setActiveOrganizationCookie(sole.organization_id);
     const session = await getSessionPayload();
 
     return apiSuccess({ session });

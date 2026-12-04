@@ -20,6 +20,22 @@ export {
 } from "@/lib/onboarding/discover";
 export { requestOrganizationMembership } from "@/lib/onboarding/membership";
 export { resolveJoinMembershipIntent } from "@/lib/onboarding/join-policy";
+export {
+  ORGANIZATION_ASSOCIATION_STATUSES,
+  OrganizationAssociationError,
+  assertUserCanAcquireOrganization,
+  findUserOrganizationAssociation,
+  isOrganizationAssociationError,
+} from "@/lib/onboarding/membership-guard";
+export { searchDiscoverableOrganizations } from "@/lib/onboarding/organization-search";
+export {
+  withdrawPendingMembershipRequest,
+  forceWithdrawPendingJoinRequestsForUser,
+} from "@/lib/onboarding/withdraw-membership";
+export {
+  revokeOrganizationInvitation,
+  listOrganizationInvitations,
+} from "@/lib/onboarding/invitations";
 export { submitOrganizationRequest } from "@/lib/onboarding/organization-request";
 export { provisionIndependentWorkspace } from "@/lib/onboarding/independent";
 export {

@@ -1,9 +1,15 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
 import {
   assertInvitationForUser,
   markInvitationRedeemed,
 } from "@/lib/onboarding/invitations";
+import { resolveJoinMembershipIntent } from "@/lib/onboarding/join-policy";
+import {
+  OrganizationAssociationError,
+  assertUserCanAcquireOrganization,
+  isOrganizationAssociationError,
+} from "@/lib/onboarding/membership-guard";
+import { notifyOrganizationAdminsOfJoinRequest } from "@/lib/notifications/create";
 import type {
   Organization,
   OrganizationJoinPolicy,
@@ -16,7 +22,6 @@ import type {
   MembershipActivation,
   RequestMembershipResult,
 } from "@/lib/types/onboarding";
-import { resolveJoinMembershipIntent } from "@/lib/onboarding/join-policy";
 
 export type OrganizationForJoin = Organization & {
   join_policy: OrganizationJoinPolicy;
@@ -89,24 +94,7 @@ async function userHasVerifiedEmail(userId: string): Promise<{
   return { verified, email };
 }
 
-async function domainIsVerifiedForOrganization(params: {
-  organizationId: string;
-  domain: string;
-}): Promise<boolean> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("organization_domains")
-    .select("id")
-    .eq("organization_id", params.organizationId)
-    .eq("domain", params.domain)
-    .eq("verification_status", "verified")
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  return Boolean(data?.id);
-}
-
-async function upsertMembership(params: {
+async function claimMembership(params: {
   userId: string;
   organizationId: string;
   status: Extract<MembershipStatus, "pending" | "active">;
@@ -115,6 +103,50 @@ async function upsertMembership(params: {
   alreadyMember: boolean;
   created: boolean;
 }> {
+  const admin = createAdminClient();
+
+  const { data, error } = await admin.rpc("claim_organization_membership", {
+    p_user_id: params.userId,
+    p_organization_id: params.organizationId,
+    p_status: params.status,
+    p_role: "member",
+  });
+
+  if (error) {
+    if (isOrganizationAssociationError(error)) {
+      throw new OrganizationAssociationError();
+    }
+    return upsertMembershipFallback(params);
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | OrganizationMembership
+    | null;
+  if (!row?.id) {
+    throw new Error("Failed to claim organization membership");
+  }
+
+  return {
+    membership: row,
+    alreadyMember: row.status === "active",
+    created: row.status === params.status,
+  };
+}
+
+async function upsertMembershipFallback(params: {
+  userId: string;
+  organizationId: string;
+  status: Extract<MembershipStatus, "pending" | "active">;
+}): Promise<{
+  membership: OrganizationMembership;
+  alreadyMember: boolean;
+  created: boolean;
+}> {
+  await assertUserCanAcquireOrganization({
+    userId: params.userId,
+    organizationId: params.organizationId,
+  });
+
   const admin = createAdminClient();
 
   const { data: existing, error: existingError } = await admin
@@ -132,17 +164,16 @@ async function upsertMembership(params: {
       return { membership: current, alreadyMember: true, created: false };
     }
 
-    if (
-      current.status === "pending" &&
-      params.status === "active"
-    ) {
+    if (current.status === "pending" && params.status === "active") {
       const { data, error } = await admin
         .from("organization_members")
         .update({ status: "active" })
         .eq("id", current.id)
         .select("id, organization_id, user_id, role, status")
         .single();
-      if (error || !data) throw new Error(error?.message ?? "Failed to activate membership");
+      if (error || !data) {
+        throw new Error(error?.message ?? "Failed to activate membership");
+      }
       return {
         membership: data as OrganizationMembership,
         alreadyMember: false,
@@ -165,6 +196,9 @@ async function upsertMembership(params: {
     .single();
 
   if (error || !data) {
+    if (isOrganizationAssociationError(error)) {
+      throw new OrganizationAssociationError();
+    }
     throw new Error(error?.message ?? "Failed to create membership");
   }
 
@@ -202,6 +236,15 @@ export async function requestOrganizationMembership(params: {
   const { verified, email } = await userHasVerifiedEmail(params.userId);
   const policy = organization.join_policy;
 
+  if (!verified) {
+    return resultFromMembership({
+      activation: "email_unverified",
+      organization,
+      membership: null,
+      message: "Verify your email address before requesting to join an organization",
+    });
+  }
+
   let invitationUsed:
     | Awaited<ReturnType<typeof assertInvitationForUser>>
     | null = null;
@@ -215,20 +258,39 @@ export async function requestOrganizationMembership(params: {
     });
   }
 
-  const emailDomain = extractEmailDomain(email ?? "");
-  let domainVerifiedForOrg = false;
-  if (policy === "verified_domain" && !invitationUsed && emailDomain) {
-    domainVerifiedForOrg = await domainIsVerifiedForOrganization({
+  try {
+    const existingAssociation = await assertUserCanAcquireOrganization({
+      userId: params.userId,
       organizationId: organization.id,
-      domain: emailDomain,
     });
+
+    if (
+      existingAssociation &&
+      existingAssociation.organization_id === organization.id &&
+      existingAssociation.status === "active"
+    ) {
+      return resultFromMembership({
+        activation: "already_member",
+        organization,
+        membership: existingAssociation as OrganizationMembership,
+        message: `You are already a member of ${organization.name}`,
+      });
+    }
+  } catch (error) {
+    if (error instanceof OrganizationAssociationError) {
+      return resultFromMembership({
+        activation: "already_has_organization",
+        organization,
+        membership: null,
+        message: error.message,
+      });
+    }
+    throw error;
   }
 
   const intent = resolveJoinMembershipIntent({
     policy,
     hasInvitation: Boolean(invitationUsed),
-    hasEmailDomain: Boolean(emailDomain),
-    domainVerifiedForOrg,
     organizationName: organization.name,
   });
 
@@ -241,63 +303,96 @@ export async function requestOrganizationMembership(params: {
     });
   }
 
-  if (intent.requiresVerifiedEmailForActive && !verified) {
-    const pending = await upsertMembership({
+  try {
+    if (intent.requiresVerifiedEmailForActive && !verified) {
+      const pending = await claimMembership({
+        userId: params.userId,
+        organizationId: organization.id,
+        status: "pending",
+      });
+      if (invitationUsed) {
+        await markInvitationRedeemed({
+          invitationId: invitationUsed.invitation.id,
+          userId: params.userId,
+        });
+      }
+      return resultFromMembership({
+        activation: intent.activationIfUnverified,
+        organization,
+        membership: pending.membership,
+        message:
+          "Membership is pending until you verify your email address",
+      });
+    }
+
+    const targetStatus = intent.targetStatus;
+    const upserted = await claimMembership({
       userId: params.userId,
       organizationId: organization.id,
-      status: "pending",
+      status: targetStatus,
     });
+
     if (invitationUsed) {
       await markInvitationRedeemed({
         invitationId: invitationUsed.invitation.id,
         userId: params.userId,
       });
     }
+
+    if (upserted.alreadyMember && upserted.membership.status === "active") {
+      return resultFromMembership({
+        activation: "already_member",
+        organization,
+        membership: upserted.membership,
+        message: `You are already a member of ${organization.name}`,
+      });
+    }
+
+    if (targetStatus === "pending") {
+      if (upserted.created || upserted.membership.status === "pending") {
+        const admin = createAdminClient();
+        const { data: profile } = await admin
+          .from("profiles")
+          .select("first_name, last_name")
+          .eq("id", params.userId)
+          .maybeSingle();
+        const requesterName =
+          [profile?.first_name, profile?.last_name]
+            .filter(Boolean)
+            .join(" ")
+            .trim() ||
+          email ||
+          "A user";
+        await notifyOrganizationAdminsOfJoinRequest({
+          organizationId: organization.id,
+          organizationName: organization.name,
+          requesterUserId: params.userId,
+          requesterName,
+        });
+      }
+      return resultFromMembership({
+        activation: "pending",
+        organization,
+        membership: upserted.membership,
+        message: intent.pendingMessage,
+      });
+    }
+
     return resultFromMembership({
-      activation: intent.activationIfUnverified,
-      organization,
-      membership: pending.membership,
-      message:
-        "Membership is pending until you verify your email address",
-    });
-  }
-
-  const targetStatus = intent.targetStatus;
-  const upserted = await upsertMembership({
-    userId: params.userId,
-    organizationId: organization.id,
-    status: targetStatus,
-  });
-
-  if (invitationUsed && upserted.created) {
-    await markInvitationRedeemed({
-      invitationId: invitationUsed.invitation.id,
-      userId: params.userId,
-    });
-  }
-
-  if (upserted.alreadyMember && upserted.membership.status === "active") {
-    return resultFromMembership({
-      activation: "already_member",
+      activation: "active",
       organization,
       membership: upserted.membership,
-      message: `You are already a member of ${organization.name}`,
+      message: intent.activeMessage(organization.name),
     });
+  } catch (error) {
+    if (error instanceof OrganizationAssociationError) {
+      return resultFromMembership({
+        activation: "already_has_organization",
+        organization,
+        membership: null,
+        message: error.message,
+      });
+    }
+    throw error;
   }
-
-  if (targetStatus === "pending") {
-    return resultFromMembership({
-      activation: "pending",
-      organization,
-      membership: upserted.membership,
-      message: intent.pendingMessage,
-    });
-  }
-
-  return resultFromMembership({
-    activation: "active",
-    organization,
-    membership: upserted.membership,
-    message: intent.activeMessage(organization.name),
-  });
 }

@@ -198,9 +198,51 @@ export async function markInvitationRedeemed(params: {
       redeemed_by: params.userId,
     })
     .eq("id", params.invitationId)
-    .is("redeemed_at", null);
+    .is("redeemed_at", null)
+    .is("revoked_at", null);
 
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function revokeOrganizationInvitation(params: {
+  invitationId: string;
+  organizationId: string;
+}): Promise<OrganizationInvitationRecord> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("organization_invitations")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", params.invitationId)
+    .eq("organization_id", params.organizationId)
+    .is("redeemed_at", null)
+    .is("revoked_at", null)
+    .select(
+      "id, organization_id, email, expires_at, redeemed_at, redeemed_by, revoked_at, created_by"
+    )
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (!data) {
+    throw new Error("Invitation not found or already resolved");
+  }
+  return data as OrganizationInvitationRecord;
+}
+
+export async function listOrganizationInvitations(params: {
+  organizationId: string;
+}): Promise<OrganizationInvitationRecord[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("organization_invitations")
+    .select(
+      "id, organization_id, email, expires_at, redeemed_at, redeemed_by, revoked_at, created_by"
+    )
+    .eq("organization_id", params.organizationId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) throw new Error(error.message);
+  return (data as OrganizationInvitationRecord[]) ?? [];
 }

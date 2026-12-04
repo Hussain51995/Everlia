@@ -1,11 +1,36 @@
 export const cardKeys = {
   all: ["cards"] as const,
-  list: (organizationId?: string | null) =>
-    [...cardKeys.all, "list", organizationId ?? "none"] as const,
-  detail: (id: string, organizationId?: string | null) =>
-    [...cardKeys.all, "detail", organizationId ?? "none", id] as const,
-  status: (id: string, organizationId?: string | null) =>
-    [...cardKeys.all, "status", organizationId ?? "none", id] as const,
+  list: (organizationId?: string | null, ownerId?: string | null) =>
+    [
+      ...cardKeys.all,
+      "list",
+      organizationId ?? "none",
+      ownerId ?? "none",
+    ] as const,
+  detail: (
+    id: string,
+    organizationId?: string | null,
+    ownerId?: string | null
+  ) =>
+    [
+      ...cardKeys.all,
+      "detail",
+      organizationId ?? "none",
+      ownerId ?? "none",
+      id,
+    ] as const,
+  status: (
+    id: string,
+    organizationId?: string | null,
+    ownerId?: string | null
+  ) =>
+    [
+      ...cardKeys.all,
+      "status",
+      organizationId ?? "none",
+      ownerId ?? "none",
+      id,
+    ] as const,
 };
 
 export const templateKeys = {
@@ -23,36 +48,77 @@ export const templateKeys = {
 
 export const campaignKeys = {
   all: ["campaigns"] as const,
-  list: (organizationId?: string | null, extras?: string) =>
+  list: (
+    organizationId?: string | null,
+    extras?: string,
+    ownerId?: string | null
+  ) =>
     [
       ...campaignKeys.all,
       "list",
       organizationId ?? "none",
+      ownerId ?? "none",
       extras ?? "",
     ] as const,
-  detail: (id: string, organizationId?: string | null) =>
-    [...campaignKeys.all, "detail", organizationId ?? "none", id] as const,
-  mailings: (id: string, organizationId?: string | null, scope?: string) =>
+  detail: (
+    id: string,
+    organizationId?: string | null,
+    ownerId?: string | null
+  ) =>
+    [
+      ...campaignKeys.all,
+      "detail",
+      organizationId ?? "none",
+      ownerId ?? "none",
+      id,
+    ] as const,
+  mailings: (
+    id: string,
+    organizationId?: string | null,
+    scope?: string,
+    ownerId?: string | null
+  ) =>
     [
       ...campaignKeys.all,
       "mailings",
       organizationId ?? "none",
+      ownerId ?? "none",
       id,
       scope ?? "all",
     ] as const,
-  activity: (id: string, organizationId?: string | null) =>
-    [...campaignKeys.all, "activity", organizationId ?? "none", id] as const,
+  activity: (
+    id: string,
+    organizationId?: string | null,
+    ownerId?: string | null
+  ) =>
+    [
+      ...campaignKeys.all,
+      "activity",
+      organizationId ?? "none",
+      ownerId ?? "none",
+      id,
+    ] as const,
 };
 
 export const customerKeys = {
   all: ["customers"] as const,
-  list: (organizationId?: string | null) =>
-    [...customerKeys.all, "list", organizationId ?? "none"] as const,
-  milestones: (customerId: string, organizationId?: string | null) =>
+  list: (organizationId?: string | null, ownerId?: string | null) =>
+    [
+      ...customerKeys.all,
+      "list",
+      organizationId ?? "none",
+      ownerId ?? "none",
+    ] as const,
+  milestones: (
+    customerId: string,
+    organizationId?: string | null,
+    ownerId?: string | null
+  ) =>
     [
       ...customerKeys.all,
       "milestones",
       organizationId ?? "none",
+      ownerId ?? "none",
       customerId,
     ] as const,
 };
@@ -71,8 +137,13 @@ export const orgMessageKeys = {
 
 export const responseKeys = {
   all: ["responses"] as const,
-  list: (organizationId?: string | null) =>
-    [...responseKeys.all, "list", organizationId ?? "none"] as const,
+  list: (organizationId?: string | null, ownerId?: string | null) =>
+    [
+      ...responseKeys.all,
+      "list",
+      organizationId ?? "none",
+      ownerId ?? "none",
+    ] as const,
 };
 
 export const orgScopedKeys = [

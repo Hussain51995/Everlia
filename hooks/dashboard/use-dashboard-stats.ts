@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useCards, useCustomers, useResponses } from "@/hooks/cards";
+import { useAuthStore } from "@/stores/auth-store";
 import {
   buildDashboardStats,
   emptyDashboardStats,
@@ -14,12 +15,19 @@ export function useDashboardStats(): {
   isFetching: boolean;
   error: Error | null;
 } {
+  const ownerId = useAuthStore((state) => state.user?.id ?? null);
+  const organizationId = useAuthStore((state) => state.activeOrganizationId);
+
   const customersQuery = useCustomers();
   const cardsQuery = useCards();
   const responsesQuery = useResponses();
 
+  const scopeReady = Boolean(ownerId) && Boolean(organizationId);
   const isLoading =
-    customersQuery.isLoading || cardsQuery.isLoading || responsesQuery.isLoading;
+    !scopeReady ||
+    customersQuery.isLoading ||
+    cardsQuery.isLoading ||
+    responsesQuery.isLoading;
   const isFetching =
     customersQuery.isFetching ||
     cardsQuery.isFetching ||

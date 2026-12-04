@@ -10,6 +10,7 @@ import {
   getAuthenticatedUser,
   isPlatformAdmin,
 } from "@/lib/auth/platform-admin";
+import { setProfileSignupFields } from "@/lib/auth/profile-signup-fields";
 import { getSessionPayload } from "@/lib/auth/session";
 import { requestOrganizationMembership } from "@/lib/onboarding/membership";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +28,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const { organizationId, email, password, invitationToken } = parsed.data;
+    const {
+      organizationId,
+      email,
+      password,
+      invitationToken,
+      workEmail,
+      usLicenseNumber,
+      usLicenseState,
+    } = parsed.data;
     let userId: string | null = null;
 
     if (email && password) {
@@ -69,7 +78,7 @@ export async function POST(request: Request) {
 
     if (
       result.activation === "invitation_required" ||
-      result.activation === "domain_mismatch"
+      result.activation === "already_has_organization"
     ) {
       return apiError(
         {
@@ -79,6 +88,12 @@ export async function POST(request: Request) {
         403
       );
     }
+
+    await setProfileSignupFields(userId, {
+      workEmail,
+      usLicenseNumber,
+      usLicenseState,
+    });
 
     if (
       result.activation === "active" ||

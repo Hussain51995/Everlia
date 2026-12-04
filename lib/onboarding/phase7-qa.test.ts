@@ -19,8 +19,8 @@ const org = (
   slug: partial.slug ?? "slug",
   industryId: partial.industryId ?? "11111111-1111-1111-1111-111111111111",
   workspaceType: partial.workspaceType ?? "company",
-  joinPolicy: partial.joinPolicy ?? "verified_domain",
-  matchedDomain: partial.matchedDomain ?? "acme.com",
+  joinPolicy: partial.joinPolicy ?? "approval_required",
+  matchedDomain: partial.matchedDomain ?? null,
   ...partial,
 });
 
@@ -28,98 +28,58 @@ function readRepo(rel: string) {
   return readFileSync(resolve(process.cwd(), rel), "utf8");
 }
 
-describe("Phase 7 TC-01 single verified-domain match", () => {
-  it("UNIT_PASS: preselects the single matched organization", () => {
-    const match = org({
-      id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-      name: "Acme Realty",
-      joinPolicy: "verified_domain",
-      matchedDomain: "acme.com",
-    });
-    const result = buildDiscoveryResult({
-      email: "jane@acme.com",
-      domain: "acme.com",
-      isPersonal: false,
-      matches: [match],
-    });
-    expect(result.state).toBe("single_match");
-    if (result.state === "single_match") {
-      expect(result.preselectedOrganizationId).toBe(match.id);
-      expect(result.organizations[0]?.matchedDomain).toBe("acme.com");
-    }
-  });
-});
-
-describe("Phase 7 TC-02 no matching organization", () => {
-  it("UNIT_PASS: offers organization request + independent paths", () => {
-    const result = buildDiscoveryResult({
-      email: "a@brand-new.co",
-      domain: "brand-new.co",
-      isPersonal: false,
-      matches: [],
-    });
-    expect(result.state).toBe("no_match");
-    if (result.state === "no_match") {
-      expect(result.paths.canRequestOrganization).toBe(true);
-      expect(result.paths.canContinueIndependent).toBe(true);
-    }
-  });
-});
-
-describe("Phase 7 TC-03 personal email providers", () => {
-  it("UNIT_PASS: gmail/outlook are personal — no company auto-match", () => {
+describe("Phase 7 discovery (membership-based, no domain eligibility)", () => {
+  it("UNIT_PASS: personal and business emails share the ready paths", () => {
     expect(isPersonalEmailDomain("gmail.com")).toBe(true);
-    expect(isPersonalEmailDomain("outlook.com")).toBe(true);
-    const result = buildDiscoveryResult({
-      email: "me@gmail.com",
-      domain: "gmail.com",
-      isPersonal: true,
-      matches: [],
-    });
-    expect(result.state).toBe("personal_email");
-    if (result.state === "personal_email") {
-      expect(result.organizations).toHaveLength(0);
-      expect(result.paths.canContinueIndependent).toBe(true);
-      expect(result.paths.canUseInvitation).toBe(true);
+    for (const email of ["me@gmail.com", "jane@acme.com"]) {
+      const normalized = normalizeEmailAndDomain(email)!;
+      const result = buildDiscoveryResult({
+        email: normalized.email,
+        domain: normalized.domain,
+        organizations: [],
+      });
+      expect(result.state).toBe("ready");
+      if (result.state === "ready") {
+        expect(result.paths.canContinueIndependent).toBe(true);
+        expect(result.paths.canRequestOrganization).toBe(true);
+        expect(result.paths.canUseInvitation).toBe(true);
+      }
     }
   });
-});
 
-describe("Phase 7 TC-04 multiple organization matches", () => {
-  it("UNIT_PASS: requires selection / invitation; no auto-pick", () => {
+  it("UNIT_PASS: listed orgs are optional directory entries, never auto-selected", () => {
     const result = buildDiscoveryResult({
       email: "x@shared.com",
       domain: "shared.com",
-      isPersonal: false,
-      matches: [
-        org({ id: "1", name: "Org One", matchedDomain: "shared.com" }),
-        org({ id: "2", name: "Org Two", matchedDomain: "shared.com" }),
+      organizations: [
+        org({ id: "1", name: "Org One" }),
+        org({ id: "2", name: "Org Two" }),
       ],
     });
-    expect(result.state).toBe("multiple_matches");
-    if (result.state === "multiple_matches") {
-      expect(result.requiresSelection).toBe(true);
-      expect(result.requiresInvitationForDisambiguation).toBe(true);
+    expect(result.state).toBe("ready");
+    if (result.state === "ready") {
+      expect(result.organizations).toHaveLength(2);
+      expect(result.paths.canJoinListedOrganization).toBe(true);
       expect("preselectedOrganizationId" in result).toBe(false);
     }
   });
 });
 
 describe("Phase 7 TC-05 / TC-06 path contracts (static)", () => {
-  it("CODE_REVIEW_PASS: independent path exports owner + independent workspace", () => {
+  it("CODE_REVIEW_PASS: create path exports owner + company workspace", () => {
     const src = readRepo("lib/onboarding/independent.ts");
     expect(src).toContain("provision_independent_workspace");
-    expect(src).toContain('workspaceType: "independent"');
+    expect(src).toContain('workspaceType: "company"');
     expect(src).toContain('role: "owner"');
-    expect(src).toMatch(/Never places the user into a shared/);
   });
 
-  it("CODE_REVIEW_PASS: company draft starts pending/inactive + DNS challenge", () => {
+  it("CODE_REVIEW_PASS: company draft starts pending/inactive without domain challenge", () => {
     const src = readRepo("lib/onboarding/organization-lifecycle.ts");
     expect(src).toContain('onboarding_status: "pending"');
     expect(src).toContain("is_active: false");
-    expect(src).toContain("ensureDomainVerificationChallenge");
+    expect(src).not.toContain("ensureDomainVerificationChallenge");
     expect(src).toContain("existingRequest?.resulting_organization_id");
+    expect(src).toContain('join_policy: "approval_required"');
   });
 });
 
@@ -128,8 +88,6 @@ describe("Phase 7 TC-07 / TC-08 / TC-09 join policies", () => {
     const intent = resolveJoinMembershipIntent({
       policy: "approval_required",
       hasInvitation: false,
-      hasEmailDomain: true,
-      domainVerifiedForOrg: true,
       organizationName: "Acme",
     });
     expect(intent.kind).toBe("upsert");
@@ -142,13 +100,23 @@ describe("Phase 7 TC-07 / TC-08 / TC-09 join policies", () => {
     const intent = resolveJoinMembershipIntent({
       policy: "invite_only",
       hasInvitation: false,
-      hasEmailDomain: true,
-      domainVerifiedForOrg: true,
       organizationName: "Acme",
     });
     expect(intent.kind).toBe("blocked");
     if (intent.kind === "blocked") {
       expect(intent.activation).toBe("invitation_required");
+    }
+  });
+
+  it("UNIT_PASS: legacy verified_domain no longer domain-gates joins", () => {
+    const intent = resolveJoinMembershipIntent({
+      policy: "verified_domain",
+      hasInvitation: false,
+      organizationName: "Acme",
+    });
+    expect(intent.kind).toBe("upsert");
+    if (intent.kind === "upsert") {
+      expect(intent.targetStatus).toBe("pending");
     }
   });
 
@@ -212,14 +180,12 @@ describe("Phase 7 TC-11–TC-15 security contracts", () => {
     expect(sql).toContain("Cannot self-activate organization membership");
   });
 
-  it("CODE_REVIEW_PASS TC-13: discovery SQL filters verification_status=verified only", () => {
-    const sql = readRepo(
-      "supabase/migrations/010_organization_requests_and_provisioning.sql"
-    );
-    expect(sql).toContain("discover_organizations_by_verified_domain");
-    expect(sql).toContain("od.verification_status = 'verified'");
+  it("CODE_REVIEW_PASS: discovery no longer uses domain matching for eligibility", () => {
     const discover = readRepo("lib/onboarding/discover.ts");
-    expect(discover).toContain('.eq("verification_status", "verified")');
+    expect(discover).not.toContain("discover_organizations_by_verified_domain");
+    expect(discover).not.toContain("isPersonalEmailDomain");
+    expect(discover).toContain("listJoinableOrganizations");
+    expect(discover).toContain('.in("workspace_type", ["company", "team"])');
   });
 
   it("CODE_REVIEW_PASS TC-14: pending members may read org metadata only", () => {
@@ -234,7 +200,15 @@ describe("Phase 7 TC-11–TC-15 security contracts", () => {
     const src = readRepo("lib/onboarding/organization-lifecycle.ts");
     expect(src).toContain("Idempotent: reuse open pending request");
     expect(src).toContain('.eq("status", "pending")');
-    expect(src).toContain("failOnDuplicate");
+  });
+
+  it("CODE_REVIEW_PASS: single-org migration is present", () => {
+    const sql = readRepo(
+      "supabase/migrations/045_single_organization_membership.sql"
+    );
+    expect(sql).toContain("enforce_single_organization_association");
+    expect(sql).toContain("claim_organization_membership");
+    expect(sql).toContain("USER_ALREADY_HAS_ORGANIZATION_ASSOCIATION");
   });
 
   it("UNIT_PASS: DNS challenge tokens hash distinctly from plaintext", () => {
@@ -245,7 +219,7 @@ describe("Phase 7 TC-11–TC-15 security contracts", () => {
 });
 
 describe("Phase 7 migration chain integrity", () => {
-  it("CODE_REVIEW_PASS: hybrid migrations 006–017 are present", () => {
+  it("CODE_REVIEW_PASS: hybrid migrations 006–017 and 045–047 are present", () => {
     const names = readdirSync(resolve(process.cwd(), "supabase/migrations"));
     for (const n of [
       "006",
@@ -260,6 +234,9 @@ describe("Phase 7 migration chain integrity", () => {
       "015",
       "016",
       "017",
+      "045",
+      "046",
+      "047",
     ]) {
       expect(names.some((f) => f.startsWith(`${n}_`))).toBe(true);
     }

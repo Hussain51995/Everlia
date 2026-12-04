@@ -36,6 +36,7 @@ export async function GET(_request: Request, { params }: Params) {
       )
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (error) {
@@ -132,6 +133,7 @@ export async function PATCH(request: Request, { params }: Params) {
       .select("*")
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (loadError) {
@@ -163,7 +165,8 @@ export async function PATCH(request: Request, { params }: Params) {
         .from("campaigns")
         .update(patch)
         .eq("id", params.id)
-        .eq("organization_id", ctx.organizationId);
+        .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id);
       if (updateError) {
         return apiError({ code: "UPDATE_ERROR", message: updateError.message }, 500);
       }
@@ -175,6 +178,7 @@ export async function PATCH(request: Request, { params }: Params) {
         organizationId: ctx.organizationId,
         campaignId: params.id,
         customerIds: input.customerIds,
+        ownerId: ctx.user.id,
       });
     }
 
@@ -209,6 +213,8 @@ export async function PATCH(request: Request, { params }: Params) {
       .from("campaigns")
       .select("*")
       .eq("id", params.id)
+      .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .single();
 
     return apiSuccess({ campaign });
@@ -235,6 +241,7 @@ export async function DELETE(_request: Request, { params }: Params) {
       .select("id, status")
       .eq("id", params.id)
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .maybeSingle();
 
     if (!existing) {
@@ -257,7 +264,8 @@ export async function DELETE(_request: Request, { params }: Params) {
         .from("campaigns")
         .delete()
         .eq("id", params.id)
-        .eq("organization_id", ctx.organizationId);
+        .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id);
 
       if (error) {
         return apiError({ code: "DELETE_ERROR", message: error.message }, 500);
@@ -270,6 +278,7 @@ export async function DELETE(_request: Request, { params }: Params) {
         .delete()
         .eq("id", params.id)
         .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
         .in("status", ["scheduled", "cancelled", "completed"]);
 
       if (error) {

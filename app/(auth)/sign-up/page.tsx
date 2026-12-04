@@ -5,14 +5,14 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Create Account - Everlia CRM",
   description:
-    "Join your organization or create a private Everlia workspace with verified domain discovery.",
+    "Select your industry, create your account, then create a workspace or join your team. Personal and business emails are supported.",
 };
 
 export default function SignUpPage() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Select your industry, enter your work email, and we’ll help you find or create the right workspace."
+      subtitle="Select your industry, create your account, then create a workspace or join an existing organization."
     >
       <SignUpWizard />
     </AuthLayout>

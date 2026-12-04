@@ -60,6 +60,7 @@ export async function POST(request: Request) {
         .select("id, first_name, last_name, organization_id")
         .eq("id", input.customerId)
         .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
         .maybeSingle();
 
       if (customerError) {

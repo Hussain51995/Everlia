@@ -56,7 +56,7 @@ export async function joinOrganizationAsMember(
 
   if (
     result.activation === "invitation_required" ||
-    result.activation === "domain_mismatch"
+    result.activation === "already_has_organization"
   ) {
     throw new Error(result.message);
   }
