@@ -46,8 +46,8 @@ export async function provisionIndependentWorkspace(params: {
 
   return {
     organizationId: row.id as string,
-    organizationName: (row.name as string) ?? "Independent Workspace",
-    workspaceType: "independent",
+    organizationName: (row.name as string) ?? "My Organization",
+    workspaceType: "company",
     role: "owner",
   };
 }

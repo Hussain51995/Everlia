@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { US_STATE_CODES } from "@/lib/constants/us-states";
 
 export const emailSchema = z
   .string()
@@ -10,6 +11,30 @@ export const passwordSchema = z
   .min(8, "Password must be at least 8 characters");
 
 export const uuidSchema = z.string().uuid("Invalid id");
+
+export const optionalUsLicenseNumberSchema = z
+  .string()
+  .trim()
+  .max(80)
+  .optional()
+  .or(z.literal(""));
+
+export const requiredUsLicenseNumberSchema = z
+  .string()
+  .trim()
+  .min(1, "US licence number is required")
+  .max(80);
+
+export const optionalUsLicenseStateSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .optional()
+  .or(z.literal(""))
+  .refine(
+    (value) => !value || US_STATE_CODES.has(value),
+    "Select a valid US state"
+  );
 
 export const signInSchema = z.object({
   email: emailSchema,
@@ -33,6 +58,8 @@ export const signUpSchema = z.object({
   firstName: z.string().trim().min(1, "First name is required").max(100),
   lastName: z.string().trim().min(1, "Last name is required").max(100),
   phone: z.string().trim().max(40).optional().or(z.literal("")),
+  usLicenseNumber: requiredUsLicenseNumberSchema,
+  usLicenseState: optionalUsLicenseStateSchema,
   workEmail: optionalWorkEmailSchema,
   organizationId: uuidSchema,
 });
@@ -44,6 +71,8 @@ export const joinOrganizationSchema = z
     password: z.string().min(1).optional(),
     invitationToken: z.string().trim().min(16).max(200).optional(),
     workEmail: optionalWorkEmailSchema,
+    usLicenseNumber: optionalUsLicenseNumberSchema,
+    usLicenseState: optionalUsLicenseStateSchema,
   })
   .superRefine((value, ctx) => {
     const hasEmail = Boolean(value.email);

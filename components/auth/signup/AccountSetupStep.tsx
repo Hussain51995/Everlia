@@ -11,6 +11,7 @@ import {
   ArrowIcon,
 } from "@/components/ui/Icons";
 import type { SignupAccountMode } from "@/stores/auth-store";
+import { US_STATES } from "@/lib/constants/us-states";
 import {
   FormError,
   InfoBanner,
@@ -26,6 +27,8 @@ export type AccountSetupValues = {
   firstName: string;
   lastName: string;
   phone: string;
+  usLicenseNumber: string;
+  usLicenseState: string;
   password: string;
   organizationName: string;
   termsAccepted: boolean;
@@ -209,6 +212,41 @@ export function AccountSetupStep({
               className={textInputNoIconClass}
               autoComplete="tel"
             />
+          </div>
+
+          <div>
+            <label htmlFor="signup-us-license" className={fieldLabelClass}>
+              US licence number
+            </label>
+            <input
+              id="signup-us-license"
+              required
+              value={values.usLicenseNumber}
+              onChange={(e) => onChange({ usLicenseNumber: e.target.value })}
+              placeholder="e.g. 01234567"
+              className={textInputNoIconClass}
+              autoComplete="off"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="signup-us-state" className={fieldLabelClass}>
+              US state{" "}
+              <span className="font-medium normal-case">(optional)</span>
+            </label>
+            <select
+              id="signup-us-state"
+              value={values.usLicenseState}
+              onChange={(e) => onChange({ usLicenseState: e.target.value })}
+              className={textInputNoIconClass}
+            >
+              <option value="">Select state</option>
+              {US_STATES.map((state) => (
+                <option key={state.code} value={state.code}>
+                  {state.name}
+                </option>
+              ))}
+            </select>
           </div>
         </>
       ) : null}

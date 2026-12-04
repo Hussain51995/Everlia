@@ -3,9 +3,6 @@ import {
   slugifyOrganizationName,
   withSlugSuffix,
 } from "@/lib/auth/slugify";
-import { ensureDomainVerificationChallenge } from "@/lib/onboarding/domain-challenge";
-import { verifyOrganizationDomain } from "@/lib/onboarding/domain-verification";
-import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
 import type {
   Industry,
   Organization,
@@ -19,9 +16,11 @@ type CreateOrganizationInput = {
   name: string;
   slug?: string;
   isActive?: boolean;
+  /** @deprecated Domains are no longer used for org creation. Ignored. */
   domain?: string;
   workspaceType?: Extract<OrganizationWorkspaceType, "company" | "team">;
   joinPolicy?: OrganizationJoinPolicy;
+  /** @deprecated Ignored. */
   markDomainVerified?: boolean;
 };
 
@@ -57,19 +56,11 @@ export async function createOrganization(
 }> {
   await assertActiveIndustry(input.industryId);
 
-  const domain = input.domain?.trim()
-    ? extractEmailDomain(input.domain)
-    : null;
-  if (input.domain?.trim() && !domain) {
-    throw new Error("Company domain is invalid");
-  }
-
   const workspaceType = input.workspaceType ?? "company";
   const joinPolicy =
     input.joinPolicy === "verified_domain"
       ? "approval_required"
       : (input.joinPolicy ?? "approval_required");
-  const markVerified = input.markDomainVerified !== false;
 
   const admin = createAdminClient();
   const baseSlug = input.slug?.trim()
@@ -91,9 +82,10 @@ export async function createOrganization(
         workspace_type: workspaceType,
         onboarding_status: "active",
         join_policy: joinPolicy,
+        is_discoverable: true,
       })
       .select(
-        "id, name, slug, industry_id, is_active, workspace_type, onboarding_status, join_policy"
+        "id, name, slug, industry_id, is_active, workspace_type, onboarding_status, join_policy, is_discoverable"
       )
       .single();
 
@@ -115,39 +107,7 @@ export async function createOrganization(
     throw new Error(lastError ?? "Failed to create organization");
   }
 
-  if (!domain) {
-    return { organization: org, domain: null };
-  }
-
-  try {
-    const challenge = await ensureDomainVerificationChallenge({
-      organizationId: org.id,
-      domain,
-    });
-
-    if (markVerified) {
-      const verified = await verifyOrganizationDomain({
-        domainId: challenge.domain.id,
-        method: "platform_admin",
-      });
-      return { organization: org, domain: verified };
-    }
-
-    return {
-      organization: org,
-      domain: {
-        id: challenge.domain.id,
-        organization_id: challenge.domain.organization_id,
-        domain: challenge.domain.domain,
-        verification_status: challenge.domain.verification_status,
-        verification_method: challenge.domain.verification_method,
-        verified_at: challenge.domain.verified_at,
-      },
-    };
-  } catch (error) {
-    await admin.from("organizations").delete().eq("id", org.id);
-    throw error;
-  }
+  return { organization: org, domain: null };
 }
 
 export async function createIndustry(

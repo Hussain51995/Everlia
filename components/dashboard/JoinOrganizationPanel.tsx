@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import { useToast } from "@/components/ui/Toast";
 import { ThemeLoader } from "@/components/ui/ThemeLoader";
@@ -24,37 +24,43 @@ type SearchResponse = {
   query: string;
 };
 
+const PAGE_SIZE = 10;
+
 export function JoinOrganizationPanel() {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [input, setInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [offset, setOffset] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   const [invitationToken, setInvitationToken] = useState("");
   const [showInvite, setShowInvite] = useState(false);
   const acceptInvitation = useAcceptInvitation();
-  const limit = 10;
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
       setDebouncedQuery(input.trim());
-      setOffset(0);
     }, 300);
     return () => window.clearTimeout(handle);
   }, [input]);
 
-  const searchQuery = useQuery({
-    queryKey: ["org-discovery-search", debouncedQuery, offset, limit],
-    queryFn: async () => {
+  const searchQuery = useInfiniteQuery({
+    queryKey: ["org-discovery-search", debouncedQuery, PAGE_SIZE],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({
         q: debouncedQuery,
-        limit: String(limit),
-        offset: String(offset),
+        limit: String(PAGE_SIZE),
+        offset: String(pageParam),
       });
       return apiClient<SearchResponse>(
         `/api/organizations/search?${params.toString()}`
       );
+    },
+    getNextPageParam: (lastPage) => {
+      const nextOffset = lastPage.offset + lastPage.organizations.length;
+      return nextOffset < lastPage.totalCount ? nextOffset : undefined;
     },
   });
 
@@ -89,14 +95,35 @@ export function JoinOrganizationPanel() {
     },
   });
 
-  const organizations = searchQuery.data?.organizations ?? [];
-  const totalCount = searchQuery.data?.totalCount ?? 0;
-  const pageLabel = useMemo(() => {
-    if (totalCount === 0) return "0 results";
-    const start = offset + 1;
-    const end = Math.min(offset + organizations.length, totalCount);
-    return `${start}–${end} of ${totalCount}`;
-  }, [offset, organizations.length, totalCount]);
+  const organizations = useMemo(
+    () => searchQuery.data?.pages.flatMap((page) => page.organizations) ?? [],
+    [searchQuery.data]
+  );
+  const totalCount = searchQuery.data?.pages[0]?.totalCount ?? 0;
+
+  useEffect(() => {
+    if (
+      !searchQuery.hasNextPage ||
+      searchQuery.isFetchingNextPage ||
+      searchQuery.isLoading
+    ) {
+      return;
+    }
+    const node = loadMoreRef.current;
+    const root = scrollRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void searchQuery.fetchNextPage();
+        }
+      },
+      { root, rootMargin: "80px", threshold: 0.1 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [searchQuery]);
 
   return (
     <div className="space-y-4 rounded-3xl border border-[#C4EBF2] bg-white p-5 shadow-sm">
@@ -123,8 +150,8 @@ export function JoinOrganizationPanel() {
           />
         </div>
         <p className="mt-1.5 text-[11px] text-[#557393]">
-          Personal and business email users can request to join. Domain is never
-          used for eligibility.
+          Search active company workspaces in your industry and request to join.
+          No domain is required.
         </p>
       </div>
 
@@ -154,74 +181,69 @@ export function JoinOrganizationPanel() {
         </div>
       ) : (
         <div className="space-y-2">
-          {organizations.map((org) => (
-            <div
-              key={org.id}
-              className="flex items-center gap-3 rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] px-3.5 py-3"
-            >
-              <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-white">
-                {org.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={org.logoUrl}
-                    alt=""
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
-                  <BuildingIcon className="h-5 w-5 text-[#38B2D1]" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-bold text-[#0B1F3D]">
-                  {org.name}
-                </div>
-                <div className="mt-0.5 text-[11px] text-[#557393]">
-                  {org.industryName}
-                  {org.publicCity ? ` · ${org.publicCity}` : ""}
-                  {` · ${joinPolicyLabel(org.joinPolicy)}`}
-                </div>
-                {org.publicDescription ? (
-                  <p className="mt-1 line-clamp-2 text-[11px] text-[#557393]">
-                    {org.publicDescription}
-                  </p>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                disabled={requestMembership.isPending}
-                onClick={() => requestMembership.mutate(org.id)}
-                className="shrink-0 rounded-xl bg-[#38B2D1] px-3 py-2 text-xs font-bold text-white hover:bg-[#43c5e6] disabled:opacity-60"
+          <p className="text-[11px] font-medium text-[#557393]">
+            Showing {organizations.length} of {totalCount}
+          </p>
+          <div
+            ref={scrollRef}
+            className="max-h-80 space-y-2 overflow-y-auto pr-1"
+          >
+            {organizations.map((org) => (
+              <div
+                key={org.id}
+                className="flex items-center gap-3 rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] px-3.5 py-3"
               >
-                Request to join
-              </button>
-            </div>
-          ))}
+                <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-white">
+                  {org.logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={org.logoUrl}
+                      alt=""
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <BuildingIcon className="h-5 w-5 text-[#38B2D1]" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold text-[#0B1F3D]">
+                    {org.name}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#557393]">
+                    {org.industryName}
+                    {org.publicCity ? ` · ${org.publicCity}` : ""}
+                    {` · ${joinPolicyLabel(org.joinPolicy)}`}
+                  </div>
+                  {org.publicDescription ? (
+                    <p className="mt-1 line-clamp-2 text-[11px] text-[#557393]">
+                      {org.publicDescription}
+                    </p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  disabled={requestMembership.isPending}
+                  onClick={() => requestMembership.mutate(org.id)}
+                  className="shrink-0 rounded-xl bg-[#38B2D1] px-3 py-2 text-xs font-bold text-white hover:bg-[#43c5e6] disabled:opacity-60"
+                >
+                  Request to join
+                </button>
+              </div>
+            ))}
+            <div ref={loadMoreRef} className="h-4 w-full" />
+            {searchQuery.isFetchingNextPage ? (
+              <div className="py-2 text-center text-xs text-[#557393]">
+                Loading more…
+              </div>
+            ) : null}
+            {!searchQuery.hasNextPage ? (
+              <p className="pb-1 text-center text-[11px] text-[#557393]">
+                End of results
+              </p>
+            ) : null}
+          </div>
         </div>
       )}
-
-      <div className="flex items-center justify-between gap-2 pt-1">
-        <span className="text-[11px] font-medium text-[#557393]">{pageLabel}</span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={offset === 0 || searchQuery.isFetching}
-            onClick={() => setOffset((value) => Math.max(0, value - limit))}
-            className="rounded-xl border border-[#C4EBF2] px-3 py-1.5 text-xs font-bold text-[#0B1F3D] disabled:opacity-40"
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            disabled={
-              offset + limit >= totalCount || searchQuery.isFetching || totalCount === 0
-            }
-            onClick={() => setOffset((value) => value + limit)}
-            className="rounded-xl border border-[#C4EBF2] px-3 py-1.5 text-xs font-bold text-[#0B1F3D] disabled:opacity-40"
-          >
-            Next
-          </button>
-        </div>
-      </div>
 
       <div className="border-t border-[#C4EBF2] pt-4">
         <button

@@ -1,6 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { extractEmailDomain } from "@/lib/onboarding/normalize-email";
-import { ensureDomainVerificationChallenge } from "@/lib/onboarding/domain-challenge";
 import {
   assertUserCanAcquireOrganization,
   isOrganizationAssociationError,
@@ -84,9 +83,7 @@ export async function createCompanyOrganizationDraft(params: {
 }): Promise<{
   organization: Organization;
   request: OrganizationRequest;
-  domainChallenge: Awaited<
-    ReturnType<typeof ensureDomainVerificationChallenge>
-  > | null;
+  domainChallenge: null;
   duplicates: DuplicateOrganizationHit[];
 }> {
   await assertUserCanAcquireOrganization({ userId: params.userId });
@@ -129,6 +126,7 @@ export async function createCompanyOrganizationDraft(params: {
     existingRequestQuery = existingRequestQuery.eq("requested_domain", domain);
   }
 
+  // Idempotent: reuse open pending request for the same user/industry/name.
   const { data: existingRequest } = await existingRequestQuery.maybeSingle();
 
   if (existingRequest?.resulting_organization_id) {
@@ -141,16 +139,10 @@ export async function createCompanyOrganizationDraft(params: {
       .maybeSingle();
 
     if (org) {
-      const domainChallenge = domain
-        ? await ensureDomainVerificationChallenge({
-            organizationId: org.id as string,
-            domain,
-          })
-        : null;
       return {
         organization: org as Organization,
         request: existingRequest as OrganizationRequest,
-        domainChallenge,
+        domainChallenge: null,
         duplicates,
       };
     }
@@ -173,6 +165,7 @@ export async function createCompanyOrganizationDraft(params: {
         workspace_type: workspaceType,
         onboarding_status: "pending",
         join_policy: "approval_required",
+        is_discoverable: true,
         created_by: params.userId,
       })
       .select(
@@ -213,7 +206,7 @@ export async function createCompanyOrganizationDraft(params: {
       industry_id: params.industryId,
       requesting_user_id: params.userId,
       requested_name: params.name.trim(),
-      requested_domain: domain,
+      requested_domain: null,
       requested_workspace_type: workspaceType,
       status: "pending",
       resulting_organization_id: org.id,
@@ -229,24 +222,10 @@ export async function createCompanyOrganizationDraft(params: {
     throw new Error(requestError?.message ?? "Failed to create organization request");
   }
 
-  let domainChallenge = null;
-  if (domain) {
-    try {
-      domainChallenge = await ensureDomainVerificationChallenge({
-        organizationId: org.id,
-        domain,
-      });
-    } catch (error) {
-      await admin.from("organization_requests").delete().eq("id", request.id);
-      await admin.from("organizations").delete().eq("id", org.id);
-      throw error;
-    }
-  }
-
   return {
     organization: org,
     request: request as OrganizationRequest,
-    domainChallenge,
+    domainChallenge: null,
     duplicates,
   };
 }

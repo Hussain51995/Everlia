@@ -24,6 +24,8 @@ describe("Phase 6 signup and onboarding UI", () => {
     const workspace = read("components/auth/signup/WorkspaceStep.tsx");
     expect(workspace).toContain("Create an organization");
     expect(workspace).toContain("Join an existing organization");
+    expect(workspace).toContain("Search organizations");
+    expect(workspace).toContain("/api/onboarding/discover-search");
     expect(workspace).not.toContain("Request a company organization");
   });
 
@@ -31,6 +33,8 @@ describe("Phase 6 signup and onboarding UI", () => {
     const account = read("components/auth/signup/AccountSetupStep.tsx");
     expect(account).toContain("Personal and business email");
     expect(account).toContain("never used to auto-assign");
+    expect(account).toContain("US licence number");
+    expect(account).toContain("US state");
   });
 
   it("wires create-workspace and join invitation entry points", () => {
@@ -40,6 +44,7 @@ describe("Phase 6 signup and onboarding UI", () => {
     const join = read("components/dashboard/JoinOrganizationPanel.tsx");
     expect(join).toContain("/dashboard/create-workspace");
     expect(join).toContain("I have an invitation token");
+    expect(join).toContain("useInfiniteQuery");
   });
 
   it("pending approval explains admin review and withdraw actions", () => {

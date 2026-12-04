@@ -9,7 +9,7 @@ import {
   getAuthenticatedUser,
   isPlatformAdmin,
 } from "@/lib/auth/platform-admin";
-import { setProfileWorkEmail } from "@/lib/auth/profile-work-email";
+import { setProfileSignupFields } from "@/lib/auth/profile-signup-fields";
 import { getSessionPayload } from "@/lib/auth/session";
 import { findValidInvitationByToken } from "@/lib/onboarding/invitations";
 import { requestOrganizationMembership } from "@/lib/onboarding/membership";
@@ -82,7 +82,11 @@ export async function POST(request: Request) {
       );
     }
 
-    await setProfileWorkEmail(user.id, parsed.data.workEmail);
+    await setProfileSignupFields(user.id, {
+      workEmail: parsed.data.workEmail,
+      usLicenseNumber: parsed.data.usLicenseNumber,
+      usLicenseState: parsed.data.usLicenseState,
+    });
 
     if (
       result.activation === "active" ||

@@ -57,6 +57,7 @@ async function listJoinableOrganizations(
     .eq("industry_id", industryId)
     .eq("is_active", true)
     .eq("onboarding_status", "active")
+    .eq("is_discoverable", true)
     .in("workspace_type", ["company", "team"])
     .order("name", { ascending: true });
 

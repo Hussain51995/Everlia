@@ -24,6 +24,8 @@ export function useRegisterIndependent() {
       firstName: string;
       lastName: string;
       phone?: string;
+      usLicenseNumber?: string;
+      usLicenseState?: string;
       workEmail?: string;
       displayName?: string;
     }) =>
@@ -64,7 +66,12 @@ export function useRequestMembership() {
 
 export function useAcceptInvitation() {
   return useMutation({
-    mutationFn: (input: { invitationToken: string; workEmail?: string }) =>
+    mutationFn: (input: {
+      invitationToken: string;
+      workEmail?: string;
+      usLicenseNumber?: string;
+      usLicenseState?: string;
+    }) =>
       apiClient<{
         activation: string;
         organizationId: string;
@@ -100,11 +107,13 @@ export function useProvisionIndependent() {
       industryId: string;
       displayName?: string;
       workEmail?: string;
+      usLicenseNumber?: string;
+      usLicenseState?: string;
     }) =>
       apiClient<{
         organizationId: string;
         organizationName: string;
-        workspaceType: "independent";
+        workspaceType: "company";
         role: "owner";
         session: SessionPayload | null;
       }>("/api/onboarding/provision-independent", {

@@ -37,6 +37,7 @@ async function insertOrganization(params: {
   joinPolicy: "invite_only" | "approval_required";
   onboardingStatus: "pending" | "active";
   isActive: boolean;
+  isDiscoverable?: boolean;
   createdBy?: string | null;
 }) {
   const admin = createAdminClient();
@@ -55,6 +56,7 @@ async function insertOrganization(params: {
         workspace_type: params.workspaceType,
         onboarding_status: params.onboardingStatus,
         join_policy: params.joinPolicy,
+        is_discoverable: params.isDiscoverable ?? true,
         created_by: params.createdBy ?? null,
       })
       .select("id, name")
@@ -79,6 +81,8 @@ async function createAuthUser(params: {
   lastName: string;
   phone?: string;
   workEmail?: string;
+  usLicenseNumber?: string;
+  usLicenseState?: string;
   organizationId: string;
   emailConfirm: boolean;
 }) {
@@ -92,6 +96,8 @@ async function createAuthUser(params: {
       last_name: params.lastName,
       phone: params.phone || null,
       work_email: params.workEmail?.trim().toLowerCase() || null,
+      us_license_number: params.usLicenseNumber?.trim() || null,
+      us_license_state: params.usLicenseState?.trim().toUpperCase() || null,
       organization_id: params.organizationId,
     },
   });
@@ -109,10 +115,38 @@ async function elevateToOwner(params: {
   status?: "pending" | "active";
 }) {
   const admin = createAdminClient();
+  const status = params.status ?? "pending";
+
+  const { data: existing, error: existingError } = await admin
+    .from("organization_members")
+    .select("id")
+    .eq("organization_id", params.organizationId)
+    .eq("user_id", params.userId)
+    .maybeSingle();
+
+  if (existingError) {
+    throw new Error(existingError.message);
+  }
+
+  if (existing?.id) {
+    const { error: updateError } = await admin
+      .from("organization_members")
+      .update({
+        role: "owner",
+        status,
+      })
+      .eq("id", existing.id);
+
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+    return;
+  }
+
   const { error } = await admin.rpc("assign_organization_owner", {
     p_organization_id: params.organizationId,
     p_user_id: params.userId,
-    p_status: params.status ?? "pending",
+    p_status: status,
   });
 
   if (error) {
@@ -140,6 +174,8 @@ export async function registerIndependentAccount(params: {
   lastName: string;
   phone?: string;
   workEmail?: string;
+  usLicenseNumber?: string;
+  usLicenseState?: string;
   displayName?: string;
 }): Promise<RegisterAccountResult> {
   await assertActiveIndustry(params.industryId);
@@ -147,15 +183,16 @@ export async function registerIndependentAccount(params: {
   const displayName =
     params.displayName?.trim() ||
     `${params.firstName} ${params.lastName}`.trim() ||
-    "Independent Workspace";
+    "My Organization";
 
   const org = await insertOrganization({
     industryId: params.industryId,
     name: displayName,
-    workspaceType: "independent",
-    joinPolicy: "invite_only",
+    workspaceType: "company",
+    joinPolicy: "approval_required",
     onboardingStatus: "active",
     isActive: true,
+    isDiscoverable: true,
   });
 
   const emailVerificationEnabled = isEmailVerificationEnabled();
@@ -169,6 +206,8 @@ export async function registerIndependentAccount(params: {
       lastName: params.lastName,
       phone: params.phone,
       workEmail: params.workEmail,
+      usLicenseNumber: params.usLicenseNumber,
+      usLicenseState: params.usLicenseState,
       organizationId: org.id,
       emailConfirm: !emailVerificationEnabled,
     });
@@ -221,6 +260,8 @@ export async function registerOrganizationRequestAccount(params: {
   lastName: string;
   phone?: string;
   workEmail?: string;
+  usLicenseNumber?: string;
+  usLicenseState?: string;
   organizationName: string;
   domain?: string;
   workspaceType: "company" | "team";
@@ -251,6 +292,8 @@ export async function registerOrganizationRequestAccount(params: {
       lastName: params.lastName,
       phone: params.phone,
       workEmail: params.workEmail,
+      usLicenseNumber: params.usLicenseNumber,
+      usLicenseState: params.usLicenseState,
       organizationId: org.id,
       emailConfirm: !emailVerificationEnabled,
     });
@@ -287,13 +330,6 @@ export async function registerOrganizationRequestAccount(params: {
     throw new Error(requestError?.message ?? "Failed to create organization request");
   }
 
-  if (requestedDomain) {
-    await admin.from("organization_domains").insert({
-      organization_id: org.id,
-      domain: requestedDomain,
-      verification_status: "pending",
-    });
-  }
 
   const verification = await sendVerification(
     params.email,

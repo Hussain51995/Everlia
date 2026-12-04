@@ -68,6 +68,6 @@ export type OrganizationRequestSubmitResult = {
 export type IndependentWorkspaceResult = {
   organizationId: string;
   organizationName: string;
-  workspaceType: "independent";
+  workspaceType: "company";
   role: "owner";
 };

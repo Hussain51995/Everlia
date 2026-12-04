@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-store";
 import {
   useAcceptInvitation,
-  useDiscoverOrganizations,
   useIndustries,
   useJoinOrganization,
   useProvisionIndependent,
@@ -50,7 +49,6 @@ export function SignUpWizard() {
     industryId,
     organizationId,
     signupEmail,
-    discoveryResult,
     signupIntent,
     invitationToken,
     accountMode,
@@ -67,7 +65,6 @@ export function SignUpWizard() {
     resetSignupWizard,
   } = useAuthStore();
 
-  const discover = useDiscoverOrganizations();
   const signUp = useSignUp();
   const joinOrganization = useJoinOrganization();
   const registerIndependent = useRegisterIndependent();
@@ -85,6 +82,8 @@ export function SignUpWizard() {
     firstName: "",
     lastName: "",
     phone: "",
+    usLicenseNumber: "",
+    usLicenseState: "",
     password: "",
     organizationName: "",
     termsAccepted: true,
@@ -212,6 +211,10 @@ export function SignUpWizard() {
         setFormError("First and last name are required");
         return;
       }
+      if (!accountValues.usLicenseNumber.trim()) {
+        setFormError("US licence number is required");
+        return;
+      }
       const passwordParsed = passwordSchema.safeParse(accountValues.password);
       if (!passwordParsed.success) {
         setFormError(firstZodError(passwordParsed.error, "Invalid password"));
@@ -229,54 +232,9 @@ export function SignUpWizard() {
     setSignupStep(3);
   };
 
-  const ensureDiscovery = () => {
-    if (!industryId) return;
-    if (discoveryResult?.state === "ready" || discover.isPending) return;
-    discover.mutate(
-      { industryId, email: signupEmail },
-      {
-        onSuccess: (result) => {
-          setDiscoveryResult(result);
-        },
-        onError: (error) => {
-          if (
-            error instanceof ApiClientError &&
-            error.code === "USER_EXISTS"
-          ) {
-            setDiscoveryResult({
-              state: "ready",
-              email: signupEmail,
-              domain: signupEmail.includes("@")
-                ? signupEmail.split("@")[1] ?? "existing"
-                : "existing",
-              organizations: [],
-              paths: {
-                canContinueIndependent: true,
-                canRequestOrganization: true,
-                canUseInvitation: true,
-                canJoinListedOrganization: false,
-              },
-              message:
-                "This email already has an account. Use an invitation token here, or continue with Join to sign in and search organizations.",
-            });
-            return;
-          }
-          setFormError(
-            error instanceof ApiClientError
-              ? error.message
-              : "Unable to look up organizations"
-          );
-        },
-      }
-    );
-  };
-
   const handleChooseIntent = (intent: "join" | "independent" | "invitation") => {
     setSignupIntent(intent);
     setFormError(null);
-    if (intent === "join" || intent === "invitation") {
-      ensureDiscovery();
-    }
   };
 
   const handleWorkspaceSubmit = async () => {
@@ -300,6 +258,8 @@ export function SignUpWizard() {
               firstName: accountValues.firstName,
               lastName: accountValues.lastName,
               phone: accountValues.phone || undefined,
+              usLicenseNumber: accountValues.usLicenseNumber || undefined,
+              usLicenseState: accountValues.usLicenseState || undefined,
               workEmail: workEmail || undefined,
               displayName,
             },
@@ -356,6 +316,8 @@ export function SignUpWizard() {
           industryId,
           displayName,
           workEmail: workEmail || undefined,
+          usLicenseNumber: accountValues.usLicenseNumber || undefined,
+          usLicenseState: accountValues.usLicenseState || undefined,
         });
         finishAuthenticated("Workspace ready", result.organizationName);
         return;
@@ -373,6 +335,8 @@ export function SignUpWizard() {
             const result = await acceptInvitation.mutateAsync({
               invitationToken: invitationToken.trim(),
               workEmail: workEmail || undefined,
+              usLicenseNumber: accountValues.usLicenseNumber || undefined,
+              usLicenseState: accountValues.usLicenseState || undefined,
             });
             finishAuthenticated("Invitation accepted", result.organizationName);
           } catch (error) {
@@ -401,6 +365,8 @@ export function SignUpWizard() {
                 firstName: accountValues.firstName,
                 lastName: accountValues.lastName,
                 phone: accountValues.phone,
+                usLicenseNumber: accountValues.usLicenseNumber,
+                usLicenseState: accountValues.usLicenseState,
                 workEmail,
                 organizationId: resolved.organizationId,
               });
@@ -454,6 +420,8 @@ export function SignUpWizard() {
           firstName: accountValues.firstName,
           lastName: accountValues.lastName,
           phone: accountValues.phone,
+          usLicenseNumber: accountValues.usLicenseNumber,
+          usLicenseState: accountValues.usLicenseState,
           workEmail,
           organizationId,
         });
@@ -491,6 +459,8 @@ export function SignUpWizard() {
         password: accountValues.password,
         organizationId,
         workEmail: workEmail || undefined,
+        usLicenseNumber: accountValues.usLicenseNumber || undefined,
+        usLicenseState: accountValues.usLicenseState || undefined,
       });
       finishAuthenticated(
         data.pending
@@ -612,9 +582,9 @@ export function SignUpWizard() {
 
       {signupStep === 3 ? (
         <WorkspaceStep
+          industryId={industryId}
           industryName={selectedIndustry?.name ?? null}
-          discovery={discoveryResult}
-          isDiscovering={discover.isPending}
+          email={signupEmail}
           selectedOrg={selectedDiscoverableOrg}
           invitationToken={invitationToken}
           intent={signupIntent}
@@ -630,6 +600,7 @@ export function SignUpWizard() {
           onSelectOrg={(org) => {
             setFormError(null);
             setSelectedDiscoverableOrg(org);
+            setOrganizationId(org.id);
             setSignupIntent("join");
           }}
           onInvitationTokenChange={(token) => {

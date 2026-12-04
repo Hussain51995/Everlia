@@ -9,7 +9,7 @@ import {
   getAuthenticatedUser,
   isPlatformAdmin,
 } from "@/lib/auth/platform-admin";
-import { setProfileWorkEmail } from "@/lib/auth/profile-work-email";
+import { setProfileSignupFields } from "@/lib/auth/profile-signup-fields";
 import { getSessionPayload } from "@/lib/auth/session";
 import { provisionIndependentWorkspace } from "@/lib/onboarding/independent";
 import { isOrganizationAssociationError } from "@/lib/onboarding/membership-guard";
@@ -91,7 +91,11 @@ export async function POST(request: Request) {
       displayName: parsed.data.displayName || undefined,
     });
 
-    await setProfileWorkEmail(user.id, parsed.data.workEmail);
+    await setProfileSignupFields(user.id, {
+      workEmail: parsed.data.workEmail,
+      usLicenseNumber: parsed.data.usLicenseNumber,
+      usLicenseState: parsed.data.usLicenseState,
+    });
 
     setActiveOrganizationCookie(result.organizationId);
     const session = await getSessionPayload();

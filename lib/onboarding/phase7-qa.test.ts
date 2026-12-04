@@ -66,19 +66,18 @@ describe("Phase 7 discovery (membership-based, no domain eligibility)", () => {
 });
 
 describe("Phase 7 TC-05 / TC-06 path contracts (static)", () => {
-  it("CODE_REVIEW_PASS: independent path exports owner + independent workspace", () => {
+  it("CODE_REVIEW_PASS: create path exports owner + company workspace", () => {
     const src = readRepo("lib/onboarding/independent.ts");
     expect(src).toContain("provision_independent_workspace");
-    expect(src).toContain('workspaceType: "independent"');
+    expect(src).toContain('workspaceType: "company"');
     expect(src).toContain('role: "owner"');
-    expect(src).toMatch(/Never places the user into a shared/);
   });
 
-  it("CODE_REVIEW_PASS: company draft starts pending/inactive + optional domain metadata", () => {
+  it("CODE_REVIEW_PASS: company draft starts pending/inactive without domain challenge", () => {
     const src = readRepo("lib/onboarding/organization-lifecycle.ts");
     expect(src).toContain('onboarding_status: "pending"');
     expect(src).toContain("is_active: false");
-    expect(src).toContain("ensureDomainVerificationChallenge");
+    expect(src).not.toContain("ensureDomainVerificationChallenge");
     expect(src).toContain("existingRequest?.resulting_organization_id");
     expect(src).toContain('join_policy: "approval_required"');
   });

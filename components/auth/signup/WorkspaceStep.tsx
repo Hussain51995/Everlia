@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowIcon, BuildingIcon } from "@/components/ui/Icons";
-import type {
-  DiscoverableOrganizationSummary,
-  DiscoveryResult,
-} from "@/lib/types/onboarding";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowIcon,
+  BuildingIcon,
+  SearchIcon,
+} from "@/components/ui/Icons";
+import type { DiscoverableOrganizationSummary } from "@/lib/types/onboarding";
 import type { SignupIntent } from "@/stores/auth-store";
 import { OrganizationCard } from "@/components/auth/signup/OrganizationCard";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import {
   FormError,
   InfoBanner,
@@ -18,10 +20,18 @@ import {
   textInputNoIconClass,
 } from "@/components/auth/signup/shared";
 
+type DiscoverSearchResponse = {
+  organizations: DiscoverableOrganizationSummary[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  query: string;
+};
+
 type WorkspaceStepProps = {
+  industryId: string | null;
   industryName: string | null;
-  discovery: DiscoveryResult | null;
-  isDiscovering: boolean;
+  email: string;
   selectedOrg: DiscoverableOrganizationSummary | null;
   invitationToken: string;
   intent: SignupIntent | null;
@@ -39,10 +49,12 @@ type WorkspaceStepProps = {
   onBack: () => void;
 };
 
+const PAGE_SIZE = 20;
+
 export function WorkspaceStep({
+  industryId,
   industryName,
-  discovery,
-  isDiscovering,
+  email,
   selectedOrg,
   invitationToken,
   intent,
@@ -62,9 +74,120 @@ export function WorkspaceStep({
   const [showInviteField, setShowInviteField] = useState(
     intent === "invitation" || Boolean(invitationToken)
   );
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [organizations, setOrganizations] = useState<
+    DiscoverableOrganizationSummary[]
+  >([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const requestIdRef = useRef(0);
 
   const createSelected = intent === "independent";
   const joinSelected = intent === "join" || intent === "invitation";
+  const hasMore = organizations.length < totalCount;
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [searchInput]);
+
+  const fetchPage = useCallback(
+    async (pageOffset: number, replace: boolean) => {
+      if (!industryId || !email.trim()) return;
+
+      const requestId = ++requestIdRef.current;
+      if (replace) {
+        setIsLoading(true);
+        setSearchError(null);
+      } else {
+        setIsLoadingMore(true);
+      }
+
+      try {
+        const data = await apiClient<DiscoverSearchResponse>(
+          "/api/onboarding/discover-search",
+          {
+            method: "POST",
+            body: {
+              industryId,
+              email,
+              q: debouncedQuery,
+              limit: PAGE_SIZE,
+              offset: pageOffset,
+            },
+          }
+        );
+
+        if (requestId !== requestIdRef.current) return;
+
+        setTotalCount(data.totalCount);
+        setOffset(pageOffset + data.organizations.length);
+        setOrganizations((prev) =>
+          replace ? data.organizations : [...prev, ...data.organizations]
+        );
+      } catch (err) {
+        if (requestId !== requestIdRef.current) return;
+        setSearchError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Unable to search organizations"
+        );
+        if (replace) {
+          setOrganizations([]);
+          setTotalCount(0);
+          setOffset(0);
+        }
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
+      }
+    },
+    [debouncedQuery, email, industryId]
+  );
+
+  useEffect(() => {
+    if (!joinSelected || !industryId || !email.trim()) return;
+    setOrganizations([]);
+    setTotalCount(0);
+    setOffset(0);
+    void fetchPage(0, true);
+  }, [joinSelected, industryId, email, debouncedQuery, fetchPage]);
+
+  useEffect(() => {
+    if (!joinSelected || !hasMore || isLoading || isLoadingMore) return;
+    const node = loadMoreRef.current;
+    const root = scrollRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchPage(offset, false);
+        }
+      },
+      { root, rootMargin: "80px", threshold: 0.1 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [
+    fetchPage,
+    hasMore,
+    isLoading,
+    isLoadingMore,
+    joinSelected,
+    offset,
+  ]);
 
   return (
     <form
@@ -90,13 +213,13 @@ export function WorkspaceStep({
         <PathButton
           active={createSelected}
           title="Create an organization"
-          description="Start your own workspace as an independent professional or business."
+          description="Start your own company workspace. Others in your industry can request to join."
           onClick={() => onChooseIntent("independent")}
         />
         <PathButton
           active={joinSelected}
           title="Join an existing organization"
-          description="Find your organization and connect with your team."
+          description="Search for a company and request to join their team."
           onClick={() => onChooseIntent("join")}
         />
       </div>
@@ -124,8 +247,9 @@ export function WorkspaceStep({
       {createSelected ? (
         <div className="space-y-3 rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] p-4">
           <InfoBanner>
-            You become the Owner of this workspace. Use your personal or
-            professional name — a registered business name is not required.
+            You become the Owner of this company workspace. It will appear in
+            Join search so teammates can request membership. A registered
+            business domain is not required.
           </InfoBanner>
           {industryName ? (
             <p className="text-xs font-semibold text-[#557393]">
@@ -154,24 +278,47 @@ export function WorkspaceStep({
 
       {joinSelected ? (
         <div className="space-y-3 rounded-2xl border border-[#C4EBF2] bg-white p-4">
-          {isDiscovering ? (
+          <div>
+            <label htmlFor="org-search" className={fieldLabelClass}>
+              Search organizations
+            </label>
+            <div className="relative mt-1">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#557393]">
+                <SearchIcon className="h-4 w-4" />
+              </span>
+              <input
+                id="org-search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by organization name"
+                className={`${textInputNoIconClass} pl-10`}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+
+          {searchError ? (
+            <InfoBanner tone="warning">{searchError}</InfoBanner>
+          ) : null}
+
+          {isLoading ? (
             <div className="flex items-center gap-2 text-sm text-[#557393]">
               <Spinner />
-              Looking up organizations…
+              Searching organizations…
             </div>
           ) : null}
 
-          {discovery && discovery.state !== "ready" ? (
-            <InfoBanner tone="warning">{discovery.message}</InfoBanner>
-          ) : null}
-
-          {discovery?.state === "ready" && discovery.organizations.length > 0 ? (
+          {!isLoading && organizations.length > 0 ? (
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-wider text-[#557393]">
                 Organizations you can request to join
+                {totalCount > 0 ? ` · ${totalCount}` : ""}
               </p>
-              <div className="space-y-2">
-                {discovery.organizations.map((org) => (
+              <div
+                ref={scrollRef}
+                className="max-h-64 space-y-2 overflow-y-auto pr-1"
+              >
+                {organizations.map((org) => (
                   <OrganizationCard
                     key={org.id}
                     organization={org}
@@ -182,16 +329,29 @@ export function WorkspaceStep({
                     }}
                   />
                 ))}
+                <div ref={loadMoreRef} className="h-4 w-full" />
+                {isLoadingMore ? (
+                  <div className="flex items-center justify-center gap-2 py-2 text-xs text-[#557393]">
+                    <Spinner />
+                    Loading more…
+                  </div>
+                ) : null}
+                {!hasMore && organizations.length > 0 ? (
+                  <p className="pb-1 text-center text-[11px] text-[#557393]">
+                    End of results
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : null}
 
-          {discovery?.state === "ready" &&
-          discovery.organizations.length === 0 ? (
+          {!isLoading && !searchError && organizations.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#C4EBF2] bg-[#F0FAFC] px-4 py-6 text-center">
               <BuildingIcon className="mx-auto h-7 w-7 text-[#38B2D1]" />
               <p className="mt-2 text-sm font-semibold text-[#0B1F3D]">
-                No organizations found for this industry
+                {debouncedQuery
+                  ? "No organizations match your search"
+                  : "No organizations found for this industry"}
               </p>
               <p className="mt-1 text-xs text-[#557393]">
                 You can still use an invitation, or create your own workspace.

@@ -40,14 +40,18 @@ describe("Phase 7 production-readiness contracts", () => {
     expect(exists("app/api/auth/check-email/route.ts")).toBe(false);
   });
 
-  it("keeps optional domain metadata + join/invite/ownership surfaces", () => {
-    expect(exists("lib/onboarding/domain-challenge.ts")).toBe(true);
-    expect(exists("lib/onboarding/domain-verification.ts")).toBe(true);
+  it("keeps join/invite/ownership surfaces; create path is company", () => {
     expect(exists("lib/auth/ownership.ts")).toBe(true);
     expect(exists("app/api/onboarding/request-membership/route.ts")).toBe(true);
     expect(exists("app/api/onboarding/discover/route.ts")).toBe(true);
     expect(read("lib/onboarding/discover.ts")).not.toContain(
       "discover_organizations_by_verified_domain"
+    );
+    expect(read("lib/onboarding/independent.ts")).toContain(
+      'workspaceType: "company"'
+    );
+    expect(read("lib/onboarding/register-account.ts")).toContain(
+      'workspaceType: "company"'
     );
   });
 
@@ -55,7 +59,7 @@ describe("Phase 7 production-readiness contracts", () => {
     const arch = read("docs/architecture/auth-membership-ownership.md");
     expect(arch).toContain("Single-organization membership");
     expect(arch).toContain("Individual operational ownership");
-    expect(arch).toContain("organization_domains");
+    expect(arch).toContain("company");
     expect(exists("docs/security/rls-and-authorization.md")).toBe(true);
   });
 

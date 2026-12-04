@@ -30,6 +30,8 @@ export async function POST(request: Request) {
       lastName,
       phone,
       workEmail,
+      usLicenseNumber,
+      usLicenseState,
       organizationId,
     } = parsed.data;
 
@@ -41,6 +43,8 @@ export async function POST(request: Request) {
       last_name: lastName,
       phone: phone || null,
       work_email: workEmail?.trim().toLowerCase() || null,
+      us_license_number: usLicenseNumber.trim(),
+      us_license_state: usLicenseState?.trim().toUpperCase() || null,
       organization_id: organizationId,
     };
 
