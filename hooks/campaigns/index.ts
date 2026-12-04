@@ -35,6 +35,10 @@ function useActiveOrgId() {
   return useAuthStore((state) => state.activeOrganizationId);
 }
 
+function useActiveOwnerId() {
+  return useAuthStore((state) => state.user?.id ?? null);
+}
+
 export function useOccasions(options?: {
   defaultsOnly?: boolean;
   category?: string;
@@ -78,9 +82,10 @@ export function useCampaignEligibleTemplates() {
 
 export function useCustomerMilestones(customerId: string | null) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: customerKeys.milestones(customerId ?? "", organizationId),
-    enabled: Boolean(customerId) && Boolean(organizationId),
+    queryKey: customerKeys.milestones(customerId ?? "", organizationId, ownerId),
+    enabled: Boolean(customerId) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ milestones: CustomerMilestone[] }>(
         `/api/customers/${customerId}/milestones`
@@ -153,10 +158,11 @@ export function useCampaignSchedulePreview() {
 
 export function useCampaigns(options?: { status?: string; q?: string }) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   const extras = [options?.status ?? "", options?.q ?? ""].join(":");
   return useQuery({
-    queryKey: campaignKeys.list(organizationId, extras),
-    enabled: Boolean(organizationId),
+    queryKey: campaignKeys.list(organizationId, extras, ownerId),
+    enabled: Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const params = new URLSearchParams();
       if (options?.status) params.set("status", options.status);
@@ -172,9 +178,10 @@ export function useCampaigns(options?: { status?: string; q?: string }) {
 
 export function useCampaign(id: string | null) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: campaignKeys.detail(id ?? "", organizationId),
-    enabled: Boolean(id) && Boolean(organizationId),
+    queryKey: campaignKeys.detail(id ?? "", organizationId, ownerId),
+    enabled: Boolean(id) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ campaign: CampaignDetail }>(
         `/api/campaigns/${id}`
@@ -189,9 +196,10 @@ export function useCampaignMailings(
   scope: "upcoming" | "history" | "all" = "all"
 ) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: campaignKeys.mailings(id ?? "", organizationId, scope),
-    enabled: Boolean(id) && Boolean(organizationId),
+    queryKey: campaignKeys.mailings(id ?? "", organizationId, scope, ownerId),
+    enabled: Boolean(id) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ mailings: CampaignMailing[] }>(
         `/api/campaigns/${id}/mailings?scope=${scope}`
@@ -203,9 +211,10 @@ export function useCampaignMailings(
 
 export function useCampaignActivity(id: string | null) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: campaignKeys.activity(id ?? "", organizationId),
-    enabled: Boolean(id) && Boolean(organizationId),
+    queryKey: campaignKeys.activity(id ?? "", organizationId, ownerId),
+    enabled: Boolean(id) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ events: CampaignAuditEvent[] }>(
         `/api/campaigns/${id}/activity`
@@ -316,9 +325,10 @@ export function useExtendCampaign(id: string) {
 
 export function useCampaignUsage(id: string | null) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: [...campaignKeys.detail(id ?? "", organizationId), "usage"],
-    enabled: Boolean(id) && Boolean(organizationId),
+    queryKey: [...campaignKeys.detail(id ?? "", organizationId, ownerId), "usage"],
+    enabled: Boolean(id) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () =>
       apiClient<{
         usage: {

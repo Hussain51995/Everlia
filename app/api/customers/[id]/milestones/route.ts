@@ -11,9 +11,10 @@ import type { CustomerMilestone } from "@/lib/types/cards";
 
 type Params = { params: { id: string } };
 
-async function assertCustomerInOrg(
+async function assertOwnedCustomer(
   customerId: string,
-  organizationId: string
+  organizationId: string,
+  ownerId: string
 ) {
   const supabase = createClient();
   const { data, error } = await supabase
@@ -21,6 +22,7 @@ async function assertCustomerInOrg(
     .select("id")
     .eq("id", customerId)
     .eq("organization_id", organizationId)
+    .eq("created_by", ownerId)
     .maybeSingle();
 
   if (error) {
@@ -39,7 +41,11 @@ export async function GET(_request: Request, { params }: Params) {
     const ctx = await requireActiveOrganization();
     if ("response" in ctx) return ctx.response;
 
-    const gate = await assertCustomerInOrg(params.id, ctx.organizationId);
+    const gate = await assertOwnedCustomer(
+      params.id,
+      ctx.organizationId,
+      ctx.user.id
+    );
     if ("error" in gate && gate.error) return gate.error;
 
     const supabase = createClient();
@@ -79,7 +85,11 @@ export async function POST(request: Request, { params }: Params) {
     const ctx = await requireActiveOrganization();
     if ("response" in ctx) return ctx.response;
 
-    const gate = await assertCustomerInOrg(params.id, ctx.organizationId);
+    const gate = await assertOwnedCustomer(
+      params.id,
+      ctx.organizationId,
+      ctx.user.id
+    );
     if ("error" in gate && gate.error) return gate.error;
 
     const body = await request.json().catch(() => null);

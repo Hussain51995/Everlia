@@ -1,18 +1,38 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "@/components/dashboard/Sidebar";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSession } from "@/hooks/auth";
+import { useAuthStore } from "@/stores/auth-store";
 
 const SIDEBAR_COLLAPSED_KEY = "everlia-sidebar-collapsed";
+
+const PENDING_ALLOWED = new Set([
+  "/dashboard/pending-membership",
+  "/dashboard/join-organization",
+  "/dashboard/create-workspace",
+]);
+
+const ORGLESS_ALLOWED = new Set([
+  "/dashboard",
+  "/dashboard/join-organization",
+  "/dashboard/create-workspace",
+  "/dashboard/pending-membership",
+]);
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const router = useRouter();
+  const pathname = usePathname();
   useSession();
+
+  const sessionReady = useAuthStore((state) => state.sessionReady);
+  const membership = useAuthStore((state) => state.membership);
+  const pendingMembership = useAuthStore((state) => state.pendingMembership);
+  const isPlatformAdmin = useAuthStore((state) => state.isPlatformAdmin);
 
   useEffect(() => {
     try {
@@ -20,6 +40,34 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } catch {
     }
   }, []);
+
+  useEffect(() => {
+    if (!sessionReady || isPlatformAdmin) return;
+
+    if (pendingMembership && !membership) {
+      if (!PENDING_ALLOWED.has(pathname)) {
+        router.replace("/dashboard/pending-membership");
+      }
+      return;
+    }
+
+    if (
+      !membership &&
+      !pendingMembership &&
+      pathname.startsWith("/dashboard") &&
+      !pathname.startsWith("/dashboard/admin") &&
+      !ORGLESS_ALLOWED.has(pathname)
+    ) {
+      router.replace("/dashboard");
+    }
+  }, [
+    isPlatformAdmin,
+    membership,
+    pathname,
+    pendingMembership,
+    router,
+    sessionReady,
+  ]);
 
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed((prev) => {

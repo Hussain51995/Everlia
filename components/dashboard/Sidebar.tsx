@@ -19,11 +19,8 @@ import {
   ChevronRightIcon,
 } from "@/components/ui/Icons";
 import { Logo } from "@/components/ui/Logo";
-import { useSetActiveOrganization, useSignOut } from "@/hooks/auth";
+import { useSignOut } from "@/hooks/auth";
 import { useAuthStore } from "@/stores/auth-store";
-import { useToast } from "@/components/ui/Toast";
-import { ThemeLoader } from "@/components/ui/ThemeLoader";
-import { ApiClientError } from "@/lib/api/client";
 
 function SettingsHelperIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
@@ -61,11 +58,11 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
   const signOut = useSignOut();
-  const setActiveOrganization = useSetActiveOrganization();
-  const { showToast } = useToast();
   const profile = useAuthStore((state) => state.profile);
   const user = useAuthStore((state) => state.user);
   const memberships = useAuthStore((state) => state.memberships);
+  const membership = useAuthStore((state) => state.membership);
+  const pendingMembership = useAuthStore((state) => state.pendingMembership);
   const activeOrganizationId = useAuthStore((state) => state.activeOrganizationId);
   const isPlatformAdmin = useAuthStore((state) => state.isPlatformAdmin);
   const canUseMemberOrganizations = useAuthStore(
@@ -78,25 +75,43 @@ export function Sidebar({
     .join(" ")
     .trim();
 
+  const hasOrganization = Boolean(activeOrganizationId || membership);
+  const isOrgAdmin = memberships.some(
+    (m) =>
+      m.organization_id === activeOrganizationId &&
+      m.status === "active" &&
+      (m.role === "owner" || m.role === "admin" || m.role === "org_admin")
+  );
+
   const navItems = [
     ...NAV_ITEMS,
-    ...(canUseMemberOrganizations
+    ...(canUseMemberOrganizations && !hasOrganization && !pendingMembership
       ? [
           {
             name: "Join organization",
             href: "/dashboard/join-organization",
+            icon: BuildingIcon,
+            badge: null as string | null,
+          },
+          {
+            name: "Create workspace",
+            href: "/dashboard/create-workspace",
             icon: PlusIcon,
             badge: null as string | null,
           },
         ]
       : []),
-    ...(canUseMemberOrganizations &&
-    memberships.some(
-      (m) =>
-        m.organization_id === activeOrganizationId &&
-        m.status === "active" &&
-        (m.role === "owner" || m.role === "admin" || m.role === "org_admin")
-    )
+    ...(canUseMemberOrganizations && pendingMembership
+      ? [
+          {
+            name: "Pending request",
+            href: "/dashboard/pending-membership",
+            icon: BuildingIcon,
+            badge: "Pending" as string | null,
+          },
+        ]
+      : []),
+    ...(canUseMemberOrganizations && isOrgAdmin
       ? [
           {
             name: "Pending members",
@@ -130,39 +145,16 @@ export function Sidebar({
       : []),
   ];
 
-  const handleOrgChange = (organizationId: string) => {
-    if (!organizationId || organizationId === activeOrganizationId) return;
-
-    setActiveOrganization.mutate(
-      { organizationId },
-      {
-        onError: (error) => {
-          showToast({
-            tone: "error",
-            title: "Could not switch organization",
-            description:
-              error instanceof ApiClientError
-                ? error.message
-                : "Please try again.",
-          });
-        },
-      }
-    );
-  };
-
   const labelClass = collapsed ? "lg:hidden" : "";
   const railOnlyClass = collapsed ? "hidden lg:flex" : "hidden";
+  const organizationName =
+    membership?.organization?.name ??
+    memberships.find((m) => m.organization_id === activeOrganizationId)
+      ?.organization?.name ??
+    null;
 
   return (
     <>
-      {setActiveOrganization.isPending ? (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-[#0B1F3D]/55 backdrop-blur-sm">
-          <div className="rounded-3xl border border-[#C4EBF2] bg-white px-8 py-7 shadow-2xl">
-            <ThemeLoader label="Switching organization…" size="lg" />
-          </div>
-        </div>
-      ) : null}
-
       {mobileOpen && (
         <div
           onClick={onCloseMobile}
@@ -229,40 +221,22 @@ export function Sidebar({
             </Link>
           </div>
 
-          {sessionReady &&
-          canUseMemberOrganizations &&
-          memberships.length > 0 ? (
+          {sessionReady && canUseMemberOrganizations && hasOrganization ? (
             <>
               <div className={`mt-4 space-y-1.5 ${collapsed ? "lg:hidden" : ""}`}>
                 <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-[#C4EBF2]/60">
-                  Active organization
+                  Organization
                 </div>
-                <select
-                  value={activeOrganizationId ?? ""}
-                  disabled={setActiveOrganization.isPending}
-                  onChange={(e) => handleOrgChange(e.target.value)}
-                  className="w-full rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-semibold text-white outline-none focus:border-[#38B2D1] disabled:cursor-wait disabled:opacity-60"
-                >
-                  {memberships.map((membership) => (
-                    <option
-                      key={membership.id}
-                      value={membership.organization_id}
-                      className="text-[#0B1F3D]"
-                    >
-                      {membership.organization?.name ?? "Organization"}
-                      {membership.organization?.industry?.name
-                        ? ` · ${membership.organization.industry.name}`
-                        : ""}
-                    </option>
-                  ))}
-                </select>
+                <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-semibold text-white">
+                  {organizationName ?? "Organization"}
+                  {membership?.organization?.industry?.name
+                    ? ` · ${membership.organization.industry.name}`
+                    : ""}
+                </div>
               </div>
               <div
                 className={`${railOnlyClass} mt-4 justify-center`}
-                title={
-                  memberships.find((m) => m.organization_id === activeOrganizationId)
-                    ?.organization?.name ?? "Active organization"
-                }
+                title={organizationName ?? "Organization"}
               >
                 <BuildingIcon className="h-4 w-4 text-[#38B2D1]" />
               </div>

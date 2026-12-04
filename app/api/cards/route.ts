@@ -37,6 +37,7 @@ export async function GET() {
       `
       )
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -84,6 +85,7 @@ export async function POST(request: Request) {
         .select("id")
         .eq("id", parsed.data.customer_id)
         .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
         .maybeSingle(),
     ]);
 

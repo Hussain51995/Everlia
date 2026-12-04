@@ -18,9 +18,11 @@ export function sessionIsOrgAdmin(
 export async function assertCampaignLifecycleAdmin(params: {
   organizationId: string;
   actorUserId: string;
+  campaignId?: string;
 }): Promise<void> {
   const admin = createAdminClient();
-  const { data, error } = await admin
+
+  const { data: membership, error: membershipError } = await admin
     .from("organization_members")
     .select("id, role, status")
     .eq("organization_id", params.organizationId)
@@ -28,9 +30,24 @@ export async function assertCampaignLifecycleAdmin(params: {
     .eq("status", "active")
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (membershipError) throw new Error(membershipError.message);
+  if (!membership) {
+    throw new Error("Active organization membership is required");
+  }
 
-  if (!isOrgAdminRole(data?.role)) {
-    throw new Error("Only organization owners and admins can manage campaign lifecycle");
+  if (!params.campaignId) {
+    throw new Error("Campaign ownership is required for lifecycle actions");
+  }
+
+  const { data: campaign, error: campaignError } = await admin
+    .from("campaigns")
+    .select("id, created_by, organization_id")
+    .eq("id", params.campaignId)
+    .eq("organization_id", params.organizationId)
+    .maybeSingle();
+
+  if (campaignError) throw new Error(campaignError.message);
+  if (!campaign || campaign.created_by !== params.actorUserId) {
+    throw new Error("Only the campaign owner can manage this campaign lifecycle");
   }
 }

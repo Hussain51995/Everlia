@@ -28,13 +28,18 @@ export async function materializeGreetingCard(
 
   const { data: customer, error: customerError } = await admin
     .from("customers")
-    .select("id, organization_id")
+    .select("id, organization_id, created_by")
     .eq("id", input.customerId)
     .eq("organization_id", input.organizationId)
+    .eq("created_by", input.createdBy)
     .maybeSingle();
 
   if (customerError) throw new Error(customerError.message);
-  if (!customer) throw new Error("Customer not found in organization");
+  if (!customer) {
+    throw new Error(
+      "Customer not found for this organization and card owner"
+    );
+  }
 
   if (input.campaignMailingId) {
     const { data: existing } = await admin

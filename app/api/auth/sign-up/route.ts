@@ -23,8 +23,17 @@ export async function POST(request: Request) {
       return validationError(firstZodError(parsed.error, "Invalid signup data"));
     }
 
-    const { email, password, firstName, lastName, phone, organizationId } =
-      parsed.data;
+    const {
+      email,
+      password,
+      firstName,
+      lastName,
+      phone,
+      workEmail,
+      usLicenseNumber,
+      usLicenseState,
+      organizationId,
+    } = parsed.data;
 
     await assertActiveOrganization(organizationId);
 
@@ -33,6 +42,9 @@ export async function POST(request: Request) {
       first_name: firstName,
       last_name: lastName,
       phone: phone || null,
+      work_email: workEmail?.trim().toLowerCase() || null,
+      us_license_number: usLicenseNumber.trim(),
+      us_license_state: usLicenseState?.trim().toUpperCase() || null,
       organization_id: organizationId,
     };
 

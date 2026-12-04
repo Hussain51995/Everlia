@@ -4,6 +4,7 @@ import { create } from "zustand";
 import type {
   AuthUser,
   OrganizationMembership,
+  PendingMembershipSummary,
   Profile,
   SessionPayload,
 } from "@/lib/types/auth";
@@ -12,12 +13,9 @@ import type {
   DiscoveryResult,
 } from "@/lib/types/onboarding";
 
-export type SignupWizardStep = 1 | 2 | 3 | 4;
-export type SignupIntent =
-  | "join"
-  | "independent"
-  | "request_organization"
-  | "invitation";
+export type SignupWizardStep = 1 | 2 | 3;
+/** Workspace path after account details. Invitation is a join sub-path. */
+export type SignupIntent = "join" | "independent" | "invitation";
 export type SignupAccountMode = "new" | "existing";
 
 type AuthState = {
@@ -25,9 +23,11 @@ type AuthState = {
   profile: Profile | null;
   membership: OrganizationMembership | null;
   memberships: OrganizationMembership[];
+  pendingMembership: PendingMembershipSummary | null;
   activeOrganizationId: string | null;
   isPlatformAdmin: boolean;
   canUseMemberOrganizations: boolean;
+  emailVerified: boolean;
   sessionReady: boolean;
 
   signupStep: SignupWizardStep;
@@ -43,7 +43,6 @@ type AuthState = {
   setSession: (session: SessionPayload | null) => void;
   clearSession: () => void;
   setSessionReady: (ready: boolean) => void;
-  setActiveOrganization: (organizationId: string | null) => void;
   setSignupStep: (step: SignupWizardStep) => void;
   setIndustryId: (industryId: string | null) => void;
   setOrganizationId: (organizationId: string | null) => void;
@@ -75,9 +74,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   profile: null,
   membership: null,
   memberships: [],
+  pendingMembership: null,
   activeOrganizationId: null,
   isPlatformAdmin: false,
   canUseMemberOrganizations: false,
+  emailVerified: false,
   sessionReady: false,
   ...initialSignupState,
 
@@ -87,9 +88,11 @@ export const useAuthStore = create<AuthState>((set) => ({
       profile: session?.profile ?? null,
       membership: session?.membership ?? null,
       memberships: session?.memberships ?? [],
+      pendingMembership: session?.pendingMembership ?? null,
       activeOrganizationId: session?.activeOrganizationId ?? null,
       isPlatformAdmin: session?.isPlatformAdmin ?? false,
       canUseMemberOrganizations: session?.canUseMemberOrganizations ?? false,
+      emailVerified: session?.emailVerified ?? false,
       sessionReady: true,
     }),
 
@@ -99,24 +102,15 @@ export const useAuthStore = create<AuthState>((set) => ({
       profile: null,
       membership: null,
       memberships: [],
+      pendingMembership: null,
       activeOrganizationId: null,
       isPlatformAdmin: false,
       canUseMemberOrganizations: false,
+      emailVerified: false,
       sessionReady: true,
     }),
 
   setSessionReady: (sessionReady) => set({ sessionReady }),
-
-  setActiveOrganization: (organizationId) =>
-    set((state) => {
-      const membership =
-        state.memberships.find((m) => m.organization_id === organizationId) ??
-        null;
-      return {
-        activeOrganizationId: organizationId,
-        membership,
-      };
-    }),
 
   setSignupStep: (signupStep) => set({ signupStep }),
 

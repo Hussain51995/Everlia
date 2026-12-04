@@ -38,6 +38,17 @@ export async function PATCH(request: Request, { params }: Params) {
     if (input.is_active !== undefined) updates.is_active = input.is_active;
 
     const supabase = createClient();
+    const { data: customer } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("id", params.id)
+      .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
+      .maybeSingle();
+    if (!customer) {
+      return apiError({ code: "NOT_FOUND", message: "Customer not found" }, 404);
+    }
+
     const { data, error } = await supabase
       .from("customer_milestones")
       .update(updates)
@@ -81,6 +92,17 @@ export async function DELETE(_request: Request, { params }: Params) {
     if ("response" in ctx) return ctx.response;
 
     const supabase = createClient();
+    const { data: customer } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("id", params.id)
+      .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
+      .maybeSingle();
+    if (!customer) {
+      return apiError({ code: "NOT_FOUND", message: "Customer not found" }, 404);
+    }
+
     const { data, error } = await supabase
       .from("customer_milestones")
       .delete()

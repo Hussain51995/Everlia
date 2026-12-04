@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { useCustomers } from "@/hooks/cards";
 import { customerKeys } from "@/hooks/cards/keys";
 import { useAuthStore } from "@/stores/auth-store";
 import { useCampaignWizardStore } from "@/stores/campaign-wizard-store";
@@ -12,10 +13,11 @@ import {
   textInputClass,
 } from "@/components/dashboard/campaigns/shared";
 import { ThemeLoader } from "@/components/ui/ThemeLoader";
-import type { Customer, CustomerMilestone } from "@/lib/types/cards";
+import type { CustomerMilestone } from "@/lib/types/cards";
 
 export function StepCustomers() {
   const organizationId = useAuthStore((s) => s.activeOrganizationId);
+  const ownerId = useAuthStore((s) => s.user?.id ?? null);
   const customerIds = useCampaignWizardStore((s) => s.customerIds);
   const toggleCustomer = useCampaignWizardStore((s) => s.toggleCustomer);
   const setCustomerIds = useCampaignWizardStore((s) => s.setCustomerIds);
@@ -25,18 +27,19 @@ export function StepCustomers() {
   );
   const [query, setQuery] = useState("");
 
-  const { data: customers, isLoading } = useQuery({
-    queryKey: customerKeys.list(organizationId),
-    enabled: Boolean(organizationId),
-    queryFn: async () => {
-      const data = await apiClient<{ customers: Customer[] }>("/api/customers");
-      return data.customers;
-    },
-  });
+  const { data: customers, isLoading } = useCustomers();
 
   const { data: milestoneMap } = useQuery({
-    queryKey: [...customerKeys.all, "bulk-milestones", organizationId],
-    enabled: Boolean(organizationId) && Boolean(customers?.length),
+    queryKey: [
+      ...customerKeys.all,
+      "bulk-milestones",
+      organizationId ?? "none",
+      ownerId ?? "none",
+    ],
+    enabled:
+      Boolean(organizationId) &&
+      Boolean(ownerId) &&
+      Boolean(customers?.length),
     queryFn: async () => {
       const map = new Map<string, CustomerMilestone[]>();
       await Promise.all(

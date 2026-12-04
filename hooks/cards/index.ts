@@ -27,6 +27,10 @@ function useActiveOrgId() {
   return useAuthStore((state) => state.activeOrganizationId);
 }
 
+function useActiveOwnerId() {
+  return useAuthStore((state) => state.user?.id ?? null);
+}
+
 export function useTemplates() {
   const organizationId = useActiveOrgId();
   return useQuery({
@@ -57,9 +61,10 @@ export function useTemplate(id: string | null) {
 
 export function useCustomers() {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: customerKeys.list(organizationId),
-    enabled: Boolean(organizationId),
+    queryKey: customerKeys.list(organizationId, ownerId),
+    enabled: Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ customers: Customer[] }>("/api/customers");
       return data.customers;
@@ -110,9 +115,10 @@ export function useDeleteCustomer() {
 
 export function useCards() {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: cardKeys.list(organizationId),
-    enabled: Boolean(organizationId),
+    queryKey: cardKeys.list(organizationId, ownerId),
+    enabled: Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ cards: GreetingCard[] }>("/api/cards");
       return data.cards;
@@ -122,9 +128,10 @@ export function useCards() {
 
 export function useCard(id: string | null) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: cardKeys.detail(id ?? "", organizationId),
-    enabled: Boolean(id) && Boolean(organizationId),
+    queryKey: cardKeys.detail(id ?? "", organizationId, ownerId),
+    enabled: Boolean(id) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{
         card: GreetingCard;
@@ -153,6 +160,7 @@ export function useCreateCard() {
 export function useUpdateCard() {
   const queryClient = useQueryClient();
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useMutation({
     mutationFn: ({ id, ...input }: GreetingCardUpdateInput & { id: string }) =>
       apiClient<{ card: GreetingCard }>(`/api/cards/${id}`, {
@@ -162,7 +170,7 @@ export function useUpdateCard() {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: cardKeys.all });
       queryClient.invalidateQueries({
-        queryKey: cardKeys.detail(variables.id, organizationId),
+        queryKey: cardKeys.detail(variables.id, organizationId, ownerId),
       });
     },
   });
@@ -184,6 +192,7 @@ export function useDeleteCard() {
 export function useGenerateArtwork() {
   const queryClient = useQueryClient();
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useMutation({
     mutationFn: (id: string) =>
       apiClient<{
@@ -194,7 +203,7 @@ export function useGenerateArtwork() {
       }>(`/api/cards/${id}/artwork`, { method: "POST" }),
     onSuccess: (_data, id) => {
       queryClient.invalidateQueries({
-        queryKey: cardKeys.detail(id, organizationId),
+        queryKey: cardKeys.detail(id, organizationId, ownerId),
       });
       queryClient.invalidateQueries({ queryKey: cardKeys.all });
     },
@@ -204,6 +213,7 @@ export function useGenerateArtwork() {
 export function useSendCard() {
   const queryClient = useQueryClient();
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useMutation({
     mutationFn: (id: string) =>
       apiClient<{
@@ -216,10 +226,10 @@ export function useSendCard() {
       }>(`/api/cards/${id}/send`, { method: "POST" }),
     onSuccess: (_data, id) => {
       queryClient.invalidateQueries({
-        queryKey: cardKeys.detail(id, organizationId),
+        queryKey: cardKeys.detail(id, organizationId, ownerId),
       });
       queryClient.invalidateQueries({
-        queryKey: cardKeys.status(id, organizationId),
+        queryKey: cardKeys.status(id, organizationId, ownerId),
       });
       queryClient.invalidateQueries({ queryKey: cardKeys.all });
     },
@@ -228,9 +238,10 @@ export function useSendCard() {
 
 export function useCardStatus(id: string | null) {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: cardKeys.status(id ?? "", organizationId),
-    enabled: Boolean(id) && Boolean(organizationId),
+    queryKey: cardKeys.status(id ?? "", organizationId, ownerId),
+    enabled: Boolean(id) && Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{
         card: GreetingCard;
@@ -244,9 +255,10 @@ export function useCardStatus(id: string | null) {
 
 export function useResponses() {
   const organizationId = useActiveOrgId();
+  const ownerId = useActiveOwnerId();
   return useQuery({
-    queryKey: responseKeys.list(organizationId),
-    enabled: Boolean(organizationId),
+    queryKey: responseKeys.list(organizationId, ownerId),
+    enabled: Boolean(organizationId) && Boolean(ownerId),
     queryFn: async () => {
       const data = await apiClient<{ responses: CardResponse[] }>(
         "/api/responses"

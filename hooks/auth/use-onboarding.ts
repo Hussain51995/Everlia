@@ -24,6 +24,9 @@ export function useRegisterIndependent() {
       firstName: string;
       lastName: string;
       phone?: string;
+      usLicenseNumber?: string;
+      usLicenseState?: string;
+      workEmail?: string;
       displayName?: string;
     }) =>
       apiClient<{
@@ -35,35 +38,6 @@ export function useRegisterIndependent() {
         verificationLink: string | null;
         session: null;
       }>("/api/onboarding/register-independent", {
-        method: "POST",
-        body: input,
-      }),
-  });
-}
-
-export function useRegisterOrganizationRequest() {
-  return useMutation({
-    mutationFn: (input: {
-      industryId: string;
-      email: string;
-      password: string;
-      firstName: string;
-      lastName: string;
-      phone?: string;
-      organizationName: string;
-      domain?: string;
-      workspaceType?: "company" | "team";
-    }) =>
-      apiClient<{
-        user: { id: string; email: string | null } | null;
-        organizationId: string;
-        organizationName: string;
-        requestId: string;
-        requiresEmailConfirmation: boolean;
-        emailVerificationEnabled: boolean;
-        verificationLink: string | null;
-        session: null;
-      }>("/api/onboarding/register-organization-request", {
         method: "POST",
         body: input,
       }),
@@ -92,7 +66,12 @@ export function useRequestMembership() {
 
 export function useAcceptInvitation() {
   return useMutation({
-    mutationFn: (input: { invitationToken: string }) =>
+    mutationFn: (input: {
+      invitationToken: string;
+      workEmail?: string;
+      usLicenseNumber?: string;
+      usLicenseState?: string;
+    }) =>
       apiClient<{
         activation: string;
         organizationId: string;
@@ -124,34 +103,20 @@ export function useResolveInvitation() {
 
 export function useProvisionIndependent() {
   return useMutation({
-    mutationFn: (input: { industryId: string; displayName?: string }) =>
+    mutationFn: (input: {
+      industryId: string;
+      displayName?: string;
+      workEmail?: string;
+      usLicenseNumber?: string;
+      usLicenseState?: string;
+    }) =>
       apiClient<{
         organizationId: string;
         organizationName: string;
-        workspaceType: "independent";
+        workspaceType: "company";
         role: "owner";
         session: SessionPayload | null;
       }>("/api/onboarding/provision-independent", {
-        method: "POST",
-        body: input,
-      }),
-  });
-}
-
-export function useSubmitOrganizationRequest() {
-  return useMutation({
-    mutationFn: (input: {
-      industryId: string;
-      name: string;
-      domain?: string;
-      workspaceType?: "company" | "team";
-    }) =>
-      apiClient<{
-        requestId: string;
-        status: "pending";
-        requestedName: string;
-        industryId: string;
-      }>("/api/onboarding/request-organization", {
         method: "POST",
         body: input,
       }),

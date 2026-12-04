@@ -36,6 +36,7 @@ export async function POST(request: Request) {
       .from("customers")
       .select("id, first_name, last_name")
       .eq("organization_id", ctx.organizationId)
+      .eq("created_by", ctx.user.id)
       .in("id", input.customerIds);
 
     if (customerError) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   EyeIcon,
   EyeOffIcon,
@@ -9,7 +10,8 @@ import {
   UserIcon,
   ArrowIcon,
 } from "@/components/ui/Icons";
-import type { SignupAccountMode, SignupIntent } from "@/stores/auth-store";
+import type { SignupAccountMode } from "@/stores/auth-store";
+import { US_STATES } from "@/lib/constants/us-states";
 import {
   FormError,
   InfoBanner,
@@ -25,6 +27,8 @@ export type AccountSetupValues = {
   firstName: string;
   lastName: string;
   phone: string;
+  usLicenseNumber: string;
+  usLicenseState: string;
   password: string;
   organizationName: string;
   termsAccepted: boolean;
@@ -33,28 +37,28 @@ export type AccountSetupValues = {
 type AccountSetupStepProps = {
   email: string;
   mode: SignupAccountMode;
-  intent: SignupIntent;
-  organizationLabel: string | null;
   values: AccountSetupValues;
   error: string | null;
+  existingAccountHint?: boolean;
   isSubmitting: boolean;
+  onEmailChange: (email: string) => void;
   onChange: (patch: Partial<AccountSetupValues>) => void;
   onModeChange: (mode: SignupAccountMode) => void;
-  onSubmit: () => void;
+  onContinue: () => void;
   onBack: () => void;
 };
 
 export function AccountSetupStep({
   email,
   mode,
-  intent,
-  organizationLabel,
   values,
   error,
+  existingAccountHint = false,
   isSubmitting,
+  onEmailChange,
   onChange,
   onModeChange,
-  onSubmit,
+  onContinue,
   onBack,
 }: AccountSetupStepProps) {
   const [showPassword, setShowPassword] = useState(false);
@@ -73,25 +77,36 @@ export function AccountSetupStep({
     return { score: 100, label: "Strong", color: "bg-emerald-500" };
   }, [values.password]);
 
-  const contextCopy =
-    intent === "independent"
-      ? "Creating your private independent workspace"
-      : intent === "request_organization"
-        ? "Requesting a new organization"
-        : organizationLabel
-          ? `Joining ${organizationLabel}`
-          : "Setting up your account";
-
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit();
+        onContinue();
       }}
     >
       <FormError message={error} />
-      <InfoBanner>{contextCopy}</InfoBanner>
+
+      {existingAccountHint ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+          <p className="font-semibold">This email is already registered.</p>
+          <p className="mt-1 text-xs text-amber-800/90">
+            Switch to “I have an account” and enter your password, or{" "}
+            <Link
+              href="/sign-in"
+              className="font-bold text-[#38B2D1] hover:underline"
+            >
+              sign in
+            </Link>
+            .
+          </p>
+        </div>
+      ) : null}
+
+      <InfoBanner>
+        Personal and business email addresses are both welcome. Your email is
+        never used to auto-assign an organization.
+      </InfoBanner>
 
       <div className="flex rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] p-1">
         <button
@@ -121,16 +136,22 @@ export function AccountSetupStep({
       </div>
 
       <div>
-        <label className={fieldLabelClass}>Work Email</label>
+        <label htmlFor="signup-email" className={fieldLabelClass}>
+          Email address
+        </label>
         <div className="relative mt-1">
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#557393]">
             <MailIcon className="h-4 w-4" />
           </span>
           <input
+            id="signup-email"
             type="email"
+            required
+            autoComplete="email"
             value={email}
-            readOnly
-            className={`${textInputClass} bg-[#E8F4F7]`}
+            onChange={(e) => onEmailChange(e.target.value)}
+            placeholder="you@email.com"
+            className={textInputClass}
           />
         </div>
       </div>
@@ -140,7 +161,7 @@ export function AccountSetupStep({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="signup-first-name" className={fieldLabelClass}>
-                First Name
+                First name
               </label>
               <div className="relative mt-1">
                 <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#557393]">
@@ -151,7 +172,7 @@ export function AccountSetupStep({
                   required
                   value={values.firstName}
                   onChange={(e) => onChange({ firstName: e.target.value })}
-                  placeholder="John"
+                  placeholder="Jordan"
                   className={textInputClass}
                   autoComplete="given-name"
                 />
@@ -159,7 +180,7 @@ export function AccountSetupStep({
             </div>
             <div>
               <label htmlFor="signup-last-name" className={fieldLabelClass}>
-                Last Name
+                Last name
               </label>
               <div className="relative mt-1">
                 <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#557393]">
@@ -170,7 +191,7 @@ export function AccountSetupStep({
                   required
                   value={values.lastName}
                   onChange={(e) => onChange({ lastName: e.target.value })}
-                  placeholder="Doe"
+                  placeholder="Lee"
                   className={textInputClass}
                   autoComplete="family-name"
                 />
@@ -180,7 +201,7 @@ export function AccountSetupStep({
 
           <div>
             <label htmlFor="signup-phone" className={fieldLabelClass}>
-              Phone
+              Phone <span className="font-medium normal-case">(optional)</span>
             </label>
             <input
               id="signup-phone"
@@ -193,43 +214,46 @@ export function AccountSetupStep({
             />
           </div>
 
-          {intent === "request_organization" ? (
-            <div>
-              <label htmlFor="signup-org-name" className={fieldLabelClass}>
-                Organization name
-              </label>
-              <input
-                id="signup-org-name"
-                required
-                value={values.organizationName}
-                onChange={(e) => onChange({ organizationName: e.target.value })}
-                placeholder="ABC Properties"
-                className={textInputNoIconClass}
-              />
-            </div>
-          ) : null}
-        </>
-      ) : null}
+          <div>
+            <label htmlFor="signup-us-license" className={fieldLabelClass}>
+              US licence number
+            </label>
+            <input
+              id="signup-us-license"
+              required
+              value={values.usLicenseNumber}
+              onChange={(e) => onChange({ usLicenseNumber: e.target.value })}
+              placeholder="e.g. 01234567"
+              className={textInputNoIconClass}
+              autoComplete="off"
+            />
+          </div>
 
-      {mode === "existing" && intent === "request_organization" ? (
-        <div>
-          <label htmlFor="signup-org-name-existing" className={fieldLabelClass}>
-            Organization name
-          </label>
-          <input
-            id="signup-org-name-existing"
-            required
-            value={values.organizationName}
-            onChange={(e) => onChange({ organizationName: e.target.value })}
-            placeholder="ABC Properties"
-            className={textInputNoIconClass}
-          />
-        </div>
+          <div>
+            <label htmlFor="signup-us-state" className={fieldLabelClass}>
+              US state{" "}
+              <span className="font-medium normal-case">(optional)</span>
+            </label>
+            <select
+              id="signup-us-state"
+              value={values.usLicenseState}
+              onChange={(e) => onChange({ usLicenseState: e.target.value })}
+              className={textInputNoIconClass}
+            >
+              <option value="">Select state</option>
+              {US_STATES.map((state) => (
+                <option key={state.code} value={state.code}>
+                  {state.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
       ) : null}
 
       <div>
         <label htmlFor="signup-password" className={fieldLabelClass}>
-          {mode === "new" ? "Create Password" : "Password"}
+          {mode === "new" ? "Create password" : "Password"}
         </label>
         <div className="relative mt-1">
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#557393]">
@@ -290,8 +314,8 @@ export function AccountSetupStep({
         </label>
       ) : (
         <InfoBanner tone="info">
-          We&apos;ll sign you in and apply the selected organization path. No
-          membership activates until your identity and join policy allow it.
+          Next you&apos;ll set up or join a workspace. You can belong to only
+          one organization.
         </InfoBanner>
       )}
 
@@ -308,7 +332,7 @@ export function AccountSetupStep({
             <Spinner />
           ) : (
             <>
-              {mode === "new" ? "Create Account" : "Continue"}
+              Continue
               <ArrowIcon className="h-4 w-4" />
             </>
           )}

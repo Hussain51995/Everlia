@@ -1,9 +1,23 @@
 import { z } from "zod";
-import { emailSchema, uuidSchema } from "@/lib/validations/auth";
+import {
+  emailSchema,
+  optionalUsLicenseNumberSchema,
+  optionalUsLicenseStateSchema,
+  optionalWorkEmailSchema,
+  uuidSchema,
+} from "@/lib/validations/auth";
 
 export const discoverOrganizationsSchema = z.object({
   industryId: uuidSchema,
   email: emailSchema,
+});
+
+export const discoverSearchSchema = z.object({
+  industryId: uuidSchema,
+  email: emailSchema,
+  q: z.string().trim().max(120).optional().or(z.literal("")),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(20),
+  offset: z.coerce.number().int().min(0).max(5000).optional().default(0),
 });
 
 export const requestOrganizationSchema = z.object({
@@ -27,15 +41,24 @@ export const provisionIndependentSchema = z.object({
     .max(120)
     .optional()
     .or(z.literal("")),
+  workEmail: optionalWorkEmailSchema,
+  usLicenseNumber: optionalUsLicenseNumberSchema,
+  usLicenseState: optionalUsLicenseStateSchema,
 });
 
 export const requestMembershipSchema = z.object({
   organizationId: uuidSchema,
   invitationToken: z.string().trim().min(16).max(200).optional(),
+  workEmail: optionalWorkEmailSchema,
+  usLicenseNumber: optionalUsLicenseNumberSchema,
+  usLicenseState: optionalUsLicenseStateSchema,
 });
 
 export const acceptInvitationSchema = z.object({
   invitationToken: z.string().trim().min(16, "Invitation token is required").max(200),
+  workEmail: optionalWorkEmailSchema,
+  usLicenseNumber: optionalUsLicenseNumberSchema,
+  usLicenseState: optionalUsLicenseStateSchema,
 });
 
 export const createOrganizationInvitationSchema = z.object({
@@ -47,6 +70,7 @@ export const createOrganizationInvitationSchema = z.object({
 export type DiscoverOrganizationsInput = z.infer<
   typeof discoverOrganizationsSchema
 >;
+export type DiscoverSearchInput = z.infer<typeof discoverSearchSchema>;
 export type RequestOrganizationInput = z.infer<typeof requestOrganizationSchema>;
 export type ProvisionIndependentInput = z.infer<
   typeof provisionIndependentSchema
