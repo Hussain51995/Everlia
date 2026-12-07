@@ -11,10 +11,11 @@ type CardFlipPreviewProps = {
   occasionHeading?: string;
   previewMessage: string;
   senderName: string;
-  senderTitle: string;
   phone: string;
   emailAddress: string;
   website: string;
+  organizationLogoUrl?: string | null;
+  organizationBrandLine?: string | null;
 };
 
 function dearLine(customerName: string): string | null {
@@ -32,10 +33,11 @@ export function CardFlipPreview({
   occasionHeading = "",
   previewMessage,
   senderName,
-  senderTitle,
   phone,
   emailAddress,
   website,
+  organizationLogoUrl = null,
+  organizationBrandLine = null,
 }: CardFlipPreviewProps) {
   const frontMeta = metaFromDesignConfig(
     template.design_config,
@@ -55,7 +57,6 @@ export function CardFlipPreview({
     Boolean(previewMessage.trim());
   const hasSenderInfo =
     Boolean(senderName) ||
-    Boolean(senderTitle) ||
     Boolean(phone) ||
     Boolean(emailAddress) ||
     Boolean(website);
@@ -137,85 +138,96 @@ export function CardFlipPreview({
                 alt={`${template.name} back preview`}
                 className="h-full w-full object-cover"
               />
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex w-[52%] flex-col justify-between px-5 pb-4 pt-6">
-                {hasSenderInfo ? (
-                  <div className="space-y-1.5">
-                    {senderName ? (
-                      <p
-                        className="text-[11px] font-extrabold"
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex w-[52%] flex-col px-5 pb-4 pt-5">
+                <div className="space-y-2">
+                  {organizationLogoUrl || organizationBrandLine ? (
+                    <div className="flex items-center gap-2">
+                      {organizationLogoUrl ? (
+                        <img
+                          src={organizationLogoUrl}
+                          alt=""
+                          className="h-7 w-7 shrink-0 object-contain"
+                        />
+                      ) : null}
+                        {organizationBrandLine ? (
+                          <p
+                            className="truncate text-[10px] font-extrabold"
+                            style={{ color: backMeta.bodyColor }}
+                          >
+                            {organizationBrandLine}
+                          </p>
+                        ) : null}
+                    </div>
+                  ) : null}
+                  {hasSenderInfo ? (
+                    <div className="space-y-1.5">
+                      {senderName ? (
+                        <p
+                          className="text-[11px] font-extrabold"
+                          style={{ color: backMeta.headingColor }}
+                        >
+                          {senderName}
+                        </p>
+                      ) : null}
+                      {phone ? (
+                        <p
+                          className="text-[9px]"
+                          style={{ color: backMeta.bodyColor }}
+                        >
+                          {phone}
+                        </p>
+                      ) : null}
+                      {emailAddress ? (
+                        <p
+                          className="break-all text-[9px]"
+                          style={{ color: backMeta.bodyColor }}
+                        >
+                          {emailAddress}
+                        </p>
+                      ) : null}
+                      {website ? (
+                        <p
+                          className="break-all text-[9px]"
+                          style={{ color: backMeta.bodyColor }}
+                        >
+                          {website}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="flex items-end gap-3 pt-3">
+                    <div
+                      className="grid h-14 w-14 place-items-center rounded-md border border-black/10 bg-white/90"
+                      aria-hidden
+                    >
+                      <div
+                        className="h-10 w-10"
+                        style={{
+                          backgroundImage:
+                            "repeating-linear-gradient(90deg,#111 0 2px,transparent 2px 4px),repeating-linear-gradient(0deg,#111 0 2px,transparent 2px 4px)",
+                          backgroundSize: "4px 4px",
+                          opacity: 0.85,
+                        }}
+                      />
+                    </div>
+                    <div
+                      className="flex h-10 min-w-[7rem] items-center gap-1.5 rounded-md px-2"
+                      style={{ backgroundColor: `${backMeta.accentColor}22` }}
+                    >
+                      <span
+                        className="grid h-6 w-6 place-items-center rounded-md text-[8px] font-black text-white"
+                        style={{ backgroundColor: backMeta.accentColor }}
+                      >
+                        E
+                      </span>
+                      <span
+                        className="text-[9px] font-extrabold tracking-tight"
                         style={{ color: backMeta.headingColor }}
                       >
-                        {senderName}
-                      </p>
-                    ) : null}
-                    {senderTitle ? (
-                      <p
-                        className="text-[9px] font-bold uppercase tracking-wide"
-                        style={{ color: backMeta.bodyColor }}
-                      >
-                        {senderTitle}
-                      </p>
-                    ) : null}
-                    {phone ? (
-                      <p
-                        className="text-[9px]"
-                        style={{ color: backMeta.bodyColor }}
-                      >
-                        {phone}
-                      </p>
-                    ) : null}
-                    {emailAddress ? (
-                      <p
-                        className="break-all text-[9px]"
-                        style={{ color: backMeta.bodyColor }}
-                      >
-                        {emailAddress}
-                      </p>
-                    ) : null}
-                    {website ? (
-                      <p
-                        className="break-all text-[9px]"
-                        style={{ color: backMeta.accentColor }}
-                      >
-                        {website}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div />
-                )}
-
-                <div className="flex items-end gap-3">
-                  <div
-                    className="grid h-14 w-14 place-items-center rounded-md border border-black/10 bg-white/90"
-                    aria-hidden
-                  >
-                    <div
-                      className="h-10 w-10"
-                      style={{
-                        backgroundImage:
-                          "repeating-linear-gradient(90deg,#111 0 2px,transparent 2px 4px),repeating-linear-gradient(0deg,#111 0 2px,transparent 2px 4px)",
-                        backgroundSize: "4px 4px",
-                        opacity: 0.85,
-                      }}
-                    />
-                  </div>
-                  <div
-                    className="flex h-10 min-w-[7rem] items-center gap-1.5 rounded-md px-2"
-                    style={{ backgroundColor: `${backMeta.accentColor}22` }}
-                  >
-                    <span
-                      className="grid h-6 w-6 place-items-center rounded-md text-[8px] font-black text-white"
-                      style={{ backgroundColor: backMeta.accentColor }}
-                    >
-                      E
-                    </span>
-                    <span
-                      className="text-[9px] font-extrabold tracking-tight"
-                      style={{ color: backMeta.headingColor }}
-                    >
-                      Everlia™
-                    </span>
+                        Everlia™
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>

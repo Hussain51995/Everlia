@@ -12,6 +12,7 @@ export const CAMPAIGN_DYNAMIC_FIELD_KEYS = [
   "email_address",
   "website",
   "company_logo",
+  "organization_line",
   "profile_image",
   "qr_code",
 ] as const;

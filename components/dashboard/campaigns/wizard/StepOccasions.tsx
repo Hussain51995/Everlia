@@ -475,7 +475,7 @@ export function StepOccasions() {
       <div className="rounded-2xl border border-dashed border-[#C4EBF2] bg-[#F8FBFC] p-4">
         <div className="flex items-center gap-2 text-[#38B2D1]">
           <PlusIcon className="h-4 w-4" />
-          <p className="text-sm font-bold">Add a custom date</p>
+          <p className="text-sm font-bold">Add a custom event</p>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
           <div>

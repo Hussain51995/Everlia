@@ -68,17 +68,25 @@ export function CampaignWizard() {
   const [durationError, setDurationError] = useState<string | null>(null);
   const [activateError, setActivateError] = useState<string | null>(null);
 
+  const startedFromDialog = Boolean(searchParams.get("templateId"));
+
   useEffect(() => {
     const fromQuery = searchParams.get("templateId");
     if (fromQuery && fromQuery !== templateId) {
       setTemplateId(fromQuery);
-      if (step === 1) setStep(2);
+    }
+    if (fromQuery && step === 1) {
+      setStep(2);
     }
   }, [searchParams, templateId, setTemplateId, step, setStep]);
 
   const goBack = () => {
     if (step === 1) {
       router.push("/dashboard/campaigns");
+      return;
+    }
+    if (step === 2 && startedFromDialog) {
+      router.push("/dashboard/campaigns?start=1");
       return;
     }
     setStep((step - 1) as 1 | 2 | 3 | 4 | 5 | 6);

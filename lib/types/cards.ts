@@ -127,6 +127,7 @@ export type GreetingCardFieldValues = {
   website?: string;
   footer_note?: string;
   company_logo?: string;
+  organization_line?: string;
   profile_image?: string;
   [key: string]: string | undefined;
 };

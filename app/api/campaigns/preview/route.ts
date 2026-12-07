@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { apiError, apiSuccess, validationError } from "@/lib/api/response";
+import { getAppUrl } from "@/lib/app-url";
+import { loadOrganizationBrandingFieldValues } from "@/lib/cards/organization-branding-fields";
 import { requireActiveOrganization } from "@/lib/cards/require-org";
 import { campaignPreviewSchema } from "@/lib/validations/campaigns";
 import { generateCampaignArtworkPreview } from "@/lib/campaigns/preview";
@@ -7,7 +9,7 @@ import {
   getOrgOccasionMessageRow,
   rowToDefinition,
 } from "@/lib/campaigns/org-messages";
-import type { DesignConfig } from "@/lib/types/cards";
+import type { DesignConfig, GreetingCardFieldValues } from "@/lib/types/cards";
 
 
 export async function POST(request: Request) {
@@ -113,12 +115,6 @@ export async function POST(request: Request) {
 
     const profile = ctx.session.profile;
 
-    const { data: branding } = await supabase
-      .from("organization_branding")
-      .select("logo_url")
-      .eq("organization_id", ctx.organizationId)
-      .maybeSingle();
-
     const orgMessageRow = occasionSlug
       ? await getOrgOccasionMessageRow(
           supabase,
@@ -126,6 +122,14 @@ export async function POST(request: Request) {
           occasionSlug
         )
       : null;
+
+    const baseFieldValues: GreetingCardFieldValues =
+      input.includeCompanyLogo === false
+        ? {}
+        : await loadOrganizationBrandingFieldValues(
+            supabase,
+            ctx.organizationId
+          );
 
     const preview = await generateCampaignArtworkPreview({
       designConfig: template.design_config as DesignConfig,
@@ -137,7 +141,9 @@ export async function POST(request: Request) {
         last_name: profile?.last_name,
         title: null,
         phone: profile?.phone,
-        email: ctx.session.user.email,
+        email:
+          profile?.work_email?.trim() || ctx.session.user.email || null,
+        website: getAppUrl(),
       },
       occasionSlug,
       occasionName,
@@ -149,9 +155,7 @@ export async function POST(request: Request) {
       campaignName: input.campaignName,
       includePdf: input.includePdf,
       baseFieldValues:
-        input.includeCompanyLogo && branding?.logo_url?.trim()
-          ? { company_logo: branding.logo_url.trim() }
-          : undefined,
+        Object.keys(baseFieldValues).length > 0 ? baseFieldValues : undefined,
     });
 
     return apiSuccess({

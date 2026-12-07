@@ -2,6 +2,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { apiError, apiSuccess } from "@/lib/api/response";
 import { requireActiveOrganization } from "@/lib/cards/require-org";
+import { upsertOrganizationBranding } from "@/lib/organization/branding-store";
+import { requireOrganizationOwner } from "@/lib/organization/require-owner";
 import type { OrganizationBranding } from "@/lib/types/cards";
 
 const emptyBranding = (organizationId: string): OrganizationBranding => ({
@@ -16,14 +18,6 @@ const emptyBranding = (organizationId: string): OrganizationBranding => ({
   return_country_code: "US",
 });
 
-const optionalUrl = z.preprocess((value) => {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (typeof value !== "string") return value;
-  const trimmed = value.trim();
-  return trimmed === "" ? null : trimmed;
-}, z.union([z.string().url("Enter a valid image URL"), z.null()]).optional());
-
 const optionalName = z.preprocess((value) => {
   if (value === undefined) return undefined;
   if (value === null) return null;
@@ -33,7 +27,6 @@ const optionalName = z.preprocess((value) => {
 }, z.union([z.string().max(120), z.null()]).optional());
 
 const patchSchema = z.object({
-  logo_url: optionalUrl,
   sender_display_name: optionalName,
 });
 
@@ -53,8 +46,16 @@ export async function GET() {
       return apiError({ code: "BRANDING_ERROR", message: error.message }, 500);
     }
 
+    const membership =
+      ctx.session.memberships.find(
+        (m) => m.organization_id === ctx.organizationId
+      ) ?? ctx.session.membership;
+
     return apiSuccess({
-      branding: (data as OrganizationBranding | null) ?? emptyBranding(ctx.organizationId),
+      branding:
+        (data as OrganizationBranding | null) ??
+        emptyBranding(ctx.organizationId),
+      canEdit: membership?.role === "owner",
     });
   } catch (error) {
     return apiError(
@@ -73,6 +74,9 @@ export async function PATCH(request: Request) {
     const ctx = await requireActiveOrganization();
     if ("response" in ctx) return ctx.response;
 
+    const ownerGate = requireOrganizationOwner(ctx);
+    if (ownerGate) return ownerGate.response;
+
     const body = await request.json().catch(() => null);
     const parsed = patchSchema.safeParse(body);
     if (!parsed.success) {
@@ -85,29 +89,36 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const updates: Record<string, string | null> = {
-      organization_id: ctx.organizationId,
-    };
-    if (parsed.data.logo_url !== undefined) {
-      updates.logo_url = parsed.data.logo_url;
-    }
-    if (parsed.data.sender_display_name !== undefined) {
-      updates.sender_display_name = parsed.data.sender_display_name;
+    if (parsed.data.sender_display_name === undefined) {
+      return apiError(
+        {
+          code: "VALIDATION_ERROR",
+          message: "No branding fields to update",
+        },
+        400
+      );
     }
 
     const supabase = createClient();
-    const { data, error } = await supabase
-      .from("organization_branding")
-      .upsert(updates, { onConflict: "organization_id" })
-      .select("*")
-      .single();
+    const { data, error } = await upsertOrganizationBranding(
+      supabase,
+      ctx.organizationId,
+      { sender_display_name: parsed.data.sender_display_name }
+    );
 
-    if (error) {
-      return apiError({ code: "BRANDING_ERROR", message: error.message }, 500);
+    if (error || !data) {
+      return apiError(
+        {
+          code: "BRANDING_ERROR",
+          message: error?.message ?? "Failed to save branding",
+        },
+        500
+      );
     }
 
     return apiSuccess({
-      branding: data as OrganizationBranding,
+      branding: data,
+      canEdit: true,
     });
   } catch (error) {
     return apiError(

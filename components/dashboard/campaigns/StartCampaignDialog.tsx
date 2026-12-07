@@ -7,6 +7,7 @@ import { CloseIcon, SparklesIcon } from "@/components/ui/Icons";
 import { ThemeLoader } from "@/components/ui/ThemeLoader";
 import { useCampaignEligibleTemplates } from "@/hooks/campaigns";
 import { useCampaignWizardStore } from "@/stores/campaign-wizard-store";
+import { OrganizationBrandingToggle } from "@/components/dashboard/campaigns/OrganizationBrandingToggle";
 import {
   primaryButtonClass,
   secondaryButtonClass,
@@ -22,13 +23,22 @@ export function StartCampaignDialog({ open, onClose }: Props) {
   const titleId = useId();
   const { data: templates, isLoading } = useCampaignEligibleTemplates();
   const setTemplateId = useCampaignWizardStore((s) => s.setTemplateId);
+  const setIncludeCompanyLogo = useCampaignWizardStore(
+    (s) => s.setIncludeCompanyLogo
+  );
   const setStep = useCampaignWizardStore((s) => s.setStep);
   const reset = useCampaignWizardStore((s) => s.reset);
+  const storedTemplateId = useCampaignWizardStore((s) => s.templateId);
+  const storedIncludeLogo = useCampaignWizardStore((s) => s.includeCompanyLogo);
+
   const [selected, setSelected] = useState<string | null>(null);
+  const [includeCompanyLogo, setIncludeLogoLocal] = useState(true);
 
   useEffect(() => {
-    if (!open) setSelected(null);
-  }, [open]);
+    if (!open) return;
+    setSelected(storedTemplateId);
+    setIncludeLogoLocal(storedIncludeLogo);
+  }, [open, storedTemplateId, storedIncludeLogo]);
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +53,7 @@ export function StartCampaignDialog({ open, onClose }: Props) {
     if (!selected) return;
     reset();
     setTemplateId(selected);
+    setIncludeCompanyLogo(includeCompanyLogo);
     setStep(2);
     onClose();
     router.push(`/dashboard/campaigns/new?templateId=${selected}`);
@@ -85,8 +96,8 @@ export function StartCampaignDialog({ open, onClose }: Props) {
                   Choose a master design
                 </h2>
                 <p className="mt-1 text-sm text-[#557393]">
-                  Only reusable designs with dynamic personalization regions are
-                  shown.
+                  Select a design and whether to include your organization
+                  branding on card backs.
                 </p>
               </div>
               <button
@@ -99,7 +110,7 @@ export function StartCampaignDialog({ open, onClose }: Props) {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
               {isLoading ? (
                 <div className="grid min-h-[200px] place-items-center">
                   <ThemeLoader label="Loading designs…" />
@@ -126,11 +137,10 @@ export function StartCampaignDialog({ open, onClose }: Props) {
                             : "border-[#C4EBF2] hover:border-[#38B2D1]/60"
                         }`}
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={thumb}
                           alt=""
-                          className="aspect-[5/3] w-full object-cover bg-[#F0FAFC]"
+                          className="aspect-[5/3] w-full bg-[#F0FAFC] object-cover"
                         />
                         <div className="p-3">
                           <p className="text-sm font-bold text-[#0B1F3D]">
@@ -145,6 +155,11 @@ export function StartCampaignDialog({ open, onClose }: Props) {
                   })}
                 </div>
               )}
+
+              <OrganizationBrandingToggle
+                checked={includeCompanyLogo}
+                onCheckedChange={setIncludeLogoLocal}
+              />
             </div>
 
             <div className="flex flex-col-reverse gap-2 border-t border-[#C4EBF2] px-5 py-4 sm:flex-row sm:justify-end sm:px-6">

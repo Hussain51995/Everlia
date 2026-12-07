@@ -4,6 +4,8 @@ import type { Font } from "opentype.js";
 import type { DesignConfig, DesignField, GreetingCardFieldValues } from "@/lib/types/cards";
 import { generateQrPngBuffer } from "@/lib/artwork/qr";
 import {
+  ORG_LOGO_LAYOUT,
+  everliaBrandRectFromQr,
   normalizeBackQrFields,
   POSTCARD_PDF_WIDTH_PT,
   POSTCARD_PDF_HEIGHT_PT,
@@ -565,6 +567,7 @@ async function composeSide(options: {
 
   for (const field of fields) {
     if (field.type === "text") {
+      if (field.key === "organization_line") continue;
       const value = values[field.key]?.trim();
       if (!value) continue;
       composites.push({
@@ -582,34 +585,64 @@ async function composeSide(options: {
 
       if (field.key === "company_logo") {
         const logoUrl = imageUrl?.trim() ?? "";
-        const useBrand = !logoUrl || isEverliaBrandLogoUrl(logoUrl);
-        let finalBuf: Buffer;
-        if (useBrand) {
-          const accent =
-            field.color ??
-            fields.find((f) => f.key === "website")?.color;
-          const sender = fields.find((f) => f.key === "sender_name")?.color;
-          const muted = fields.find((f) => f.key === "sender_title")?.color;
-          finalBuf = await renderEverliaLogoPng(
-            w,
-            h,
-            logoColorsFromFields({ accent, sender, muted })
-          );
-        } else {
-          const imgBuf = await fetchBuffer(logoUrl);
-          finalBuf = await sharp(imgBuf)
-            .resize(w, h, {
-              fit: "contain",
-              background: { r: 0, g: 0, b: 0, alpha: 0 },
-            })
-            .png()
-            .toBuffer();
+        const orgLine = values.organization_line?.trim() ?? "";
+        const hasLogo = Boolean(logoUrl && !isEverliaBrandLogoUrl(logoUrl));
+        if (!hasLogo && !orgLine) continue;
+
+        let textX = field.x;
+        if (hasLogo) {
+          try {
+            const imgBuf = await fetchBuffer(logoUrl);
+            const finalBuf = await sharp(imgBuf)
+              .resize(w, h, {
+                fit: "contain",
+                background: { r: 0, g: 0, b: 0, alpha: 0 },
+              })
+              .png()
+              .toBuffer();
+            composites.push({
+              input: finalBuf,
+              top: Math.round(field.y),
+              left: Math.round(field.x),
+            });
+            textX = field.x + w + ORG_LOGO_LAYOUT.gap;
+          } catch {
+          }
         }
-        composites.push({
-          input: finalBuf,
-          top: Math.round(field.y),
-          left: Math.round(field.x),
-        });
+
+        if (orgLine) {
+          const lineField =
+            fields.find(
+              (f) => f.key === "organization_line" && f.type === "text"
+            ) ?? null;
+          const fontSize = lineField?.fontSize ?? 28;
+          const contactColor =
+            fields.find((f) => f.key === "phone" && f.type === "text")?.color ??
+            fields.find((f) => f.key === "email_address" && f.type === "text")
+              ?.color ??
+            fields.find((f) => f.key === "website" && f.type === "text")
+              ?.color ??
+            lineField?.color;
+          const textField: DesignField = {
+            key: "organization_line",
+            type: "text",
+            x: textX,
+            y:
+              field.y +
+              Math.round((h - fontSize) / 2),
+            width: lineField?.width ?? 700,
+            fontSize,
+            color: contactColor,
+            align: "left",
+            fontWeight: lineField?.fontWeight ?? "bold",
+            maxLines: 1,
+          };
+          composites.push({
+            input: await textSvgOverlay(width, height, textField, orgLine),
+            top: 0,
+            left: 0,
+          });
+        }
         continue;
       }
 
@@ -651,6 +684,26 @@ async function composeSide(options: {
         left: Math.round(field.x),
       });
     }
+  }
+
+  const qrField = fields.find((f) => f.type === "qr" || f.key === "qr_code");
+  if (qrField) {
+    const accent =
+      fields.find((f) => f.key === "company_logo")?.color ??
+      fields.find((f) => f.key === "website")?.color;
+    const sender = fields.find((f) => f.key === "sender_name")?.color;
+    const muted = fields.find((f) => f.key === "phone")?.color;
+    const brandRect = everliaBrandRectFromQr(qrField);
+    const brandBuf = await renderEverliaLogoPng(
+      brandRect.width,
+      brandRect.height,
+      logoColorsFromFields({ accent, sender, muted })
+    );
+    composites.push({
+      input: brandBuf,
+      top: brandRect.y,
+      left: brandRect.x,
+    });
   }
 
   return sharp(background)

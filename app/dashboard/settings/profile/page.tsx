@@ -1,0 +1,302 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiClient, apiUpload, ApiClientError } from "@/lib/api/client";
+import type { Profile } from "@/lib/types/auth";
+import { useAuthStore } from "@/stores/auth-store";
+import { useToast } from "@/components/ui/Toast";
+import { ThemeLoader } from "@/components/ui/ThemeLoader";
+import {
+  fieldLabelClass,
+  primaryButtonClass,
+  secondaryButtonClass,
+  textInputClass,
+} from "@/components/dashboard/campaigns/shared";
+
+const FALLBACK_AVATAR = "/avatars/avatar-01.webp";
+
+type ProfileResponse = { profile: Profile | null };
+
+export default function ProfileSettingsPage() {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const setSession = useAuthStore((s) => s.setSession);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [workEmail, setWorkEmail] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+
+  const profileQuery = useQuery({
+    queryKey: ["profile"],
+    queryFn: () => apiClient<ProfileResponse>("/api/profile"),
+  });
+
+  useEffect(() => {
+    const profile = profileQuery.data?.profile;
+    if (!profile) return;
+    setFirstName(profile.first_name ?? "");
+    setLastName(profile.last_name ?? "");
+    setPhone(profile.phone ?? "");
+    setWorkEmail(profile.work_email ?? "");
+    setAvatarUrl(profile.avatar_url?.trim() || null);
+  }, [profileQuery.data]);
+
+  const syncSessionProfile = (profile: Profile | null) => {
+    const state = useAuthStore.getState();
+    if (!state.user) return;
+    setSession({
+      user: state.user,
+      profile,
+      membership: state.membership,
+      memberships: state.memberships,
+      pendingMembership: state.pendingMembership,
+      activeOrganizationId: state.activeOrganizationId,
+      isPlatformAdmin: state.isPlatformAdmin,
+      canUseMemberOrganizations: state.canUseMemberOrganizations,
+      emailVerified: state.emailVerified,
+    });
+  };
+
+  const saveProfile = useMutation({
+    mutationFn: () =>
+      apiClient<ProfileResponse>("/api/profile", {
+        method: "PATCH",
+        body: {
+          first_name: firstName.trim() || null,
+          last_name: lastName.trim() || null,
+          phone: phone.trim() || null,
+          work_email: workEmail.trim() || null,
+        },
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["profile"], data);
+      syncSessionProfile(data.profile);
+      showToast({
+        tone: "success",
+        title: "Profile saved",
+        description: "Your contact details were updated.",
+      });
+    },
+    onError: (error) => {
+      showToast({
+        tone: "error",
+        title: "Could not save profile",
+        description:
+          error instanceof ApiClientError
+            ? error.message
+            : "Please try again.",
+      });
+    },
+  });
+
+  const uploadAvatar = useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      return apiUpload<ProfileResponse>("/api/profile/avatar", formData);
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(["profile"], data);
+      setAvatarUrl(data.profile?.avatar_url?.trim() || null);
+      syncSessionProfile(data.profile);
+      showToast({
+        tone: "success",
+        title: "Avatar updated",
+        description: "Your profile photo was uploaded.",
+      });
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    },
+    onError: (error) => {
+      showToast({
+        tone: "error",
+        title: "Could not upload avatar",
+        description:
+          error instanceof ApiClientError
+            ? error.message
+            : "Please try again.",
+      });
+    },
+  });
+
+  const clearAvatar = useMutation({
+    mutationFn: () =>
+      apiClient<ProfileResponse>("/api/profile/avatar", {
+        method: "DELETE",
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["profile"], data);
+      setAvatarUrl(null);
+      syncSessionProfile(data.profile);
+      showToast({
+        tone: "success",
+        title: "Avatar cleared",
+        description: "Your profile photo was removed.",
+      });
+    },
+    onError: (error) => {
+      showToast({
+        tone: "error",
+        title: "Could not clear avatar",
+        description:
+          error instanceof ApiClientError
+            ? error.message
+            : "Please try again.",
+      });
+    },
+  });
+
+  if (profileQuery.isLoading) {
+    return (
+      <div className="grid min-h-[40vh] place-items-center rounded-3xl border border-[#C4EBF2] bg-white">
+        <ThemeLoader label="Loading profile…" />
+      </div>
+    );
+  }
+
+  const busy =
+    saveProfile.isPending || uploadAvatar.isPending || clearAvatar.isPending;
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-5">
+      <div>
+        <Link
+          href="/dashboard"
+          className="text-xs font-bold text-[#38B2D1] hover:underline"
+        >
+          ← Dashboard
+        </Link>
+        <h1 className="mt-2 text-2xl font-black text-[#0B1F3D]">
+          Your profile
+        </h1>
+        <p className="mt-1 text-sm text-[#557393]">
+          Update your photo and contact details. Campaign card backs use your
+          name, phone, and work email from this profile.
+        </p>
+      </div>
+
+      <div className="space-y-4 rounded-3xl border border-[#C4EBF2] bg-white p-5 shadow-sm sm:p-6">
+        <div>
+          <p className={fieldLabelClass}>Profile photo</p>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={avatarUrl || FALLBACK_AVATAR}
+              alt="Profile avatar"
+              className="h-16 w-16 rounded-2xl object-cover ring-2 ring-[#C4EBF2]"
+            />
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) uploadAvatar.mutate(file);
+                }}
+              />
+              <button
+                type="button"
+                className={primaryButtonClass}
+                disabled={busy}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploadAvatar.isPending
+                  ? "Uploading…"
+                  : avatarUrl
+                    ? "Replace photo"
+                    : "Upload photo"}
+              </button>
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                disabled={!avatarUrl || busy}
+                onClick={() => clearAvatar.mutate()}
+              >
+                {clearAvatar.isPending ? "Clearing…" : "Clear photo"}
+              </button>
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-[#557393]">
+            PNG, JPEG, or WebP up to 5MB. Shown in the dashboard — not printed on
+            postcard artwork.
+          </p>
+        </div>
+
+        <form
+          className="space-y-4 border-t border-[#C4EBF2] pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveProfile.mutate();
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={fieldLabelClass} htmlFor="first-name">
+                First name
+              </label>
+              <input
+                id="first-name"
+                className={textInputClass}
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div>
+              <label className={fieldLabelClass} htmlFor="last-name">
+                Last name
+              </label>
+              <input
+                id="last-name"
+                className={textInputClass}
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div>
+              <label className={fieldLabelClass} htmlFor="phone">
+                Phone
+              </label>
+              <input
+                id="phone"
+                type="tel"
+                className={textInputClass}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div>
+              <label className={fieldLabelClass} htmlFor="work-email">
+                Work email
+              </label>
+              <input
+                id="work-email"
+                type="email"
+                className={textInputClass}
+                value={workEmail}
+                onChange={(e) => setWorkEmail(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className={primaryButtonClass}
+            disabled={busy}
+          >
+            {saveProfile.isPending ? "Saving…" : "Save profile"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

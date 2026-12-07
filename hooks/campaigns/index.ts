@@ -409,7 +409,7 @@ export function useCampaignArtworkPreview() {
               input.messageTemplateOverride ?? undefined,
             campaignName: input.campaignName,
             includePdf: false,
-            includeCompanyLogo: input.includeCompanyLogo === true,
+            includeCompanyLogo: input.includeCompanyLogo !== false,
           },
         }
       );

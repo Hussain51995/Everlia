@@ -22,6 +22,7 @@ import { ThemeLoader } from "@/components/ui/ThemeLoader";
 import { useToast } from "@/components/ui/Toast";
 import { ApiClientError, apiClient } from "@/lib/api/client";
 import { formatDearCustomerName } from "@/lib/campaigns/master-design";
+import { formatOrganizationBrandLine } from "@/lib/cards/organization-brand-line";
 import type { OrganizationBranding } from "@/lib/types/cards";
 import { BackStep } from "./BackStep";
 import { CardFlipPreview } from "./CardFlipPreview";
@@ -65,6 +66,15 @@ export function NewCardForm() {
     return name || membership?.organization?.name || "";
   }, [profile, membership]);
 
+  const organizationBrandLine = useMemo(
+    () =>
+      formatOrganizationBrandLine(
+        membership?.organization?.name,
+        membership?.organization?.industry?.name
+      ) ?? null,
+    [membership]
+  );
+
   const [activeSide, setActiveSide] = useState<CardSide>("front");
   const [customerId, setCustomerId] = useState("");
   const [showNewCustomer, setShowNewCustomer] = useState(false);
@@ -72,7 +82,6 @@ export function NewCardForm() {
   const [customerName, setCustomerName] = useState("");
   const [personalMessage, setPersonalMessage] = useState("");
   const [senderName, setSenderName] = useState("");
-  const [senderTitle, setSenderTitle] = useState("REALTOR®");
   const [phone, setPhone] = useState("");
   const [emailAddress, setEmailAddress] = useState("");
   const [website, setWebsite] = useState("");
@@ -98,7 +107,8 @@ export function NewCardForm() {
         if (cancelled) return;
         const logo = data.branding.logo_url?.trim() || null;
         setBrandingLogoUrl(logo);
-        if (!logo) setIncludeCompanyLogo(false);
+        if (logo) setIncludeCompanyLogo(true);
+        else setIncludeCompanyLogo(false);
       })
       .catch(() => {
         if (!cancelled) {
@@ -115,7 +125,6 @@ export function NewCardForm() {
     setCustomerId("");
     setCustomerName("");
     setOccasionHeading("");
-    setIncludeCompanyLogo(false);
     setShowNewCustomer(false);
     setActiveSide("front");
   }, [activeOrganizationId]);
@@ -262,7 +271,7 @@ export function NewCardForm() {
         tone: "error",
         title: "Organization logo missing",
         description:
-          "Upload a logo in organization branding, or turn the logo option off.",
+          "Ask the organization owner to upload a logo in branding settings, or turn the logo option off.",
       });
       setActiveSide("back");
       return;
@@ -273,12 +282,14 @@ export function NewCardForm() {
         customer_name: formatDearCustomerName(customerName),
         personal_message: personalMessage,
         sender_name: senderName,
-        sender_title: senderTitle,
         phone,
         email_address: emailAddress,
         website,
         ...(includeCompanyLogo && brandingLogoUrl?.trim()
           ? { company_logo: brandingLogoUrl.trim() }
+          : {}),
+        ...(includeCompanyLogo && organizationBrandLine
+          ? { organization_line: organizationBrandLine }
           : {}),
       };
       const created = await createCard.mutateAsync({
@@ -386,8 +397,6 @@ export function NewCardForm() {
                 disabled={activeSide !== "back"}
                 senderName={senderName}
                 onSenderNameChange={setSenderName}
-                senderTitle={senderTitle}
-                onSenderTitleChange={setSenderTitle}
                 phone={phone}
                 onPhoneChange={setPhone}
                 emailAddress={emailAddress}
@@ -411,10 +420,15 @@ export function NewCardForm() {
           occasionHeading={occasionHeading}
           previewMessage={previewMessage}
           senderName={senderName}
-          senderTitle={senderTitle}
           phone={phone}
           emailAddress={emailAddress}
           website={website}
+          organizationLogoUrl={
+            includeCompanyLogo ? brandingLogoUrl : null
+          }
+          organizationBrandLine={
+            includeCompanyLogo ? organizationBrandLine : null
+          }
         />
       </div>
     </form>
