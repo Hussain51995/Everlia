@@ -109,7 +109,7 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
   const { data: profile } = await supabase
     .from("profiles")
     .select(
-      "id, first_name, last_name, phone, work_email, us_license_number, us_license_state"
+      "id, first_name, last_name, phone, work_email, us_license_number, us_license_state, avatar_url"
     )
     .eq("id", user.id)
     .maybeSingle();

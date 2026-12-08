@@ -106,7 +106,7 @@ const defaults = () => {
     mailingMode: "test" as const,
     occasions: [] as WizardOccasionDraft[],
     optedOutOccasionSlugs: [] as string[],
-    includeCompanyLogo: false,
+    includeCompanyLogo: true,
     draftCampaignId: null as string | null,
   };
 };

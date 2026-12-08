@@ -4,8 +4,6 @@ type BackStepProps = {
   disabled: boolean;
   senderName: string;
   onSenderNameChange: (value: string) => void;
-  senderTitle: string;
-  onSenderTitleChange: (value: string) => void;
   phone: string;
   onPhoneChange: (value: string) => void;
   emailAddress: string;
@@ -23,8 +21,6 @@ export function BackStep({
   disabled,
   senderName,
   onSenderNameChange,
-  senderTitle,
-  onSenderTitleChange,
   phone,
   onPhoneChange,
   emailAddress,
@@ -62,24 +58,13 @@ export function BackStep({
           Agent info
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1">
+          <label className="block space-y-1 sm:col-span-2">
             <span className="text-xs font-bold text-[#0B1F3D]">Your name</span>
             <input
               value={senderName}
               onChange={(e) => onSenderNameChange(e.target.value)}
               className="w-full rounded-2xl border border-[#C4EBF2] bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#38B2D1]"
               required
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-bold text-[#0B1F3D]">
-              Title / designation
-            </span>
-            <input
-              value={senderTitle}
-              onChange={(e) => onSenderTitleChange(e.target.value)}
-              className="w-full rounded-2xl border border-[#C4EBF2] bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#38B2D1]"
-              placeholder="REALTOR®"
             />
           </label>
           <label className="block space-y-1">
@@ -148,12 +133,12 @@ export function BackStep({
           </label>
         ) : (
           <p className="text-xs text-[#557393]">
-            No organization logo is set yet.{" "}
+            No organization logo is set yet. Ask the organization owner to{" "}
             <a
               href="/dashboard/settings/branding"
               className="font-bold text-[#38B2D1] hover:underline"
             >
-              Add one in branding settings
+              upload one in branding settings
             </a>{" "}
             to enable this option.
           </p>

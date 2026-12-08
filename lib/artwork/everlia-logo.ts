@@ -1,20 +1,9 @@
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import type { Font } from "opentype.js";
 import { getAppUrl } from "@/lib/app-url";
+import { poweredByInkColor } from "@/lib/artwork/ink-color";
 
-export type EverliaLogoColors = {
-  icon: string;
-  iconStroke?: string;
-  wordmark: string;
-  tagline: string;
-};
-
-const DEFAULT_COLORS: EverliaLogoColors = {
-  icon: "#38B2D1",
-  iconStroke: "#FFFFFF",
-  wordmark: "#0B1F3D",
-  tagline: "#557393",
-};
+export { poweredByInkColor } from "@/lib/artwork/ink-color";
 
 export const EVERLIA_LOGO_PUBLIC_PATH = "/brand/everlia-logo.svg";
 
@@ -100,39 +89,30 @@ function textPaths(
   return parts.join("");
 }
 
-export async function renderEverliaLogoPng(
-  width: number,
-  height: number,
-  colors: Partial<EverliaLogoColors> = {}
-): Promise<Buffer> {
-  const c: EverliaLogoColors = {
-    ...DEFAULT_COLORS,
-    ...colors,
-    iconStroke: colors.iconStroke ?? DEFAULT_COLORS.iconStroke,
-  };
-
-  const font = await getLogoFont();
-  const wordmark = textPaths(font, "Everlia™", 90, 52, 30, c.wordmark);
-  const tagline = textPaths(
-    font,
-    "CLIENTS FOR LIFE",
-    90,
-    78,
-    13,
-    c.tagline,
-    2.5
-  );
-
-  const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 110">
-  <rect x="4" y="18" width="68" height="68" rx="16" fill="${c.icon}"/>
-  <path d="M18 54 L38 36 L58 54 V74 H18 Z" fill="none" stroke="${c.iconStroke}" stroke-width="3.5" stroke-linejoin="round"/>
-  <circle cx="38" cy="58" r="7.5" fill="none" stroke="${c.iconStroke}" stroke-width="3"/>
-  ${wordmark}
-  ${tagline}
-</svg>`;
-
-  return sharp(Buffer.from(svg))
-    .resize(width, height, {
+async function loadEverliaMarkPng(size: number): Promise<Buffer> {
+  const fs = await import("fs/promises");
+  const path = await import("path");
+  const candidates = [
+    path.join(process.cwd(), "public", "brand", "everlia-logo.png"),
+    path.join(process.cwd(), "public", "brand", "everlia-logo.svg"),
+  ];
+  let raw: Buffer | null = null;
+  for (const filePath of candidates) {
+    try {
+      raw = await fs.readFile(filePath);
+      break;
+    } catch {
+    }
+  }
+  if (!raw) {
+    const response = await fetch(`${getAppUrl()}/brand/everlia-logo.png`);
+    if (!response.ok) {
+      throw new Error("Failed to load Everlia logo mark");
+    }
+    raw = Buffer.from(await response.arrayBuffer());
+  }
+  return sharp(raw)
+    .resize(size, size, {
       fit: "contain",
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     })
@@ -140,18 +120,136 @@ export async function renderEverliaLogoPng(
     .toBuffer();
 }
 
-export function logoColorsFromFields(fields: {
-  accent?: string;
-  sender?: string;
-  muted?: string;
-}): EverliaLogoColors {
-  const wordmark = fields.sender ?? DEFAULT_COLORS.wordmark;
-  const accent = fields.accent ?? DEFAULT_COLORS.icon;
-  const muted = fields.muted ?? DEFAULT_COLORS.tagline;
-  return {
-    icon: accent,
-    iconStroke: "#FFFFFF",
-    wordmark,
-    tagline: muted,
-  };
+async function renderCapsuleMask(width: number, height: number): Promise<Buffer> {
+  const radius = Math.round(height / 2);
+  const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="${width}" height="${height}" rx="${radius}" ry="${radius}" fill="#ffffff"/>
+</svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+async function renderPoweredByCapsuleBackdrop(
+  width: number,
+  height: number,
+  backdropPlate?: Buffer
+): Promise<Buffer> {
+  const mask = await renderCapsuleMask(width, height);
+  const layers: OverlayOptions[] = [];
+
+  if (backdropPlate) {
+    const blurred = await sharp(backdropPlate)
+      .resize(width, height, { fit: "cover" })
+      .blur(16)
+      .modulate({ brightness: 1.12 })
+      .png()
+      .toBuffer();
+    const frosted = await sharp(blurred)
+      .composite([{ input: mask, blend: "dest-in" }])
+      .png()
+      .toBuffer();
+    layers.push({ input: frosted, top: 0, left: 0 });
+  }
+
+  const radius = Math.round(height / 2);
+  const veilSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.82"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#f4f8fb" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="${width}" height="${height}" rx="${radius}" ry="${radius}" fill="url(#veil)"/>
+</svg>`;
+  layers.push({
+    input: await sharp(Buffer.from(veilSvg)).png().toBuffer(),
+    top: 0,
+    left: 0,
+  });
+
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite(layers)
+    .png()
+    .toBuffer();
+}
+
+export async function renderPoweredByEverliaPng(
+  width: number,
+  height: number,
+  textColor = "#557393",
+  options?: { backdropPlate?: Buffer }
+): Promise<Buffer> {
+  const ink = poweredByInkColor(textColor);
+  const font = await getLogoFont();
+  const markSize = Math.max(18, Math.round(height * 0.55));
+  const mark = await loadEverliaMarkPng(markSize);
+
+  const leftLabel = "Powered by";
+  const rightLabel = "Everlia";
+  const fontSize = Math.max(14, Math.round(height * 0.34));
+  const gap = Math.round(fontSize * 0.35);
+
+  const leftWidth = Math.round(font.getAdvanceWidth(leftLabel, fontSize));
+  const rightWidth = Math.round(font.getAdvanceWidth(rightLabel, fontSize));
+  const totalWidth = leftWidth + gap + markSize + gap + rightWidth;
+  const startX = Math.max(0, Math.round((width - totalWidth) / 2));
+  const baseline = Math.round(height * 0.64);
+  const markTop = Math.round((height - markSize) / 2);
+  const markLeft = startX + leftWidth + gap;
+
+  const leftPaths = textPaths(
+    font,
+    leftLabel,
+    startX,
+    baseline,
+    fontSize,
+    ink
+  );
+  const rightPaths = textPaths(
+    font,
+    rightLabel,
+    markLeft + markSize + gap,
+    baseline,
+    fontSize,
+    ink
+  );
+
+  const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  ${leftPaths}
+  ${rightPaths}
+</svg>`;
+
+  const textLayer = await sharp(Buffer.from(svg)).png().toBuffer();
+  const capsule = await renderPoweredByCapsuleBackdrop(
+    width,
+    height,
+    options?.backdropPlate
+  );
+
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([
+      { input: capsule, top: 0, left: 0 },
+      { input: textLayer, top: 0, left: 0 },
+      {
+        input: mark,
+        top: markTop,
+        left: markLeft,
+      },
+    ])
+    .png()
+    .toBuffer();
 }

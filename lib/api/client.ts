@@ -52,3 +52,28 @@ export async function apiClient<T>(
 
   return payload.data;
 }
+
+export async function apiUpload<T>(
+  path: string,
+  formData: FormData,
+  options: Omit<RequestInit, "body"> = {}
+): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    ...options,
+    credentials: "include",
+    body: formData,
+  });
+
+  const payload = await parseJson<T>(response);
+
+  if (!payload.success) {
+    throw new ApiClientError(
+      payload.error.message,
+      payload.error.code,
+      response.status
+    );
+  }
+
+  return payload.data;
+}

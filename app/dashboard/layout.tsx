@@ -89,7 +89,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         onToggleCollapsed={toggleSidebarCollapsed}
         onStartCampaign={() => {
           setMobileSidebarOpen(false);
-          router.push("/dashboard/customers");
+          router.push("/dashboard/campaigns?start=1");
         }}
       />
 

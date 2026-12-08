@@ -52,6 +52,7 @@ export type PreflightContext = {
     name: string;
     is_active: boolean | null;
     onboarding_status: string | null;
+    industry_name?: string | null;
   };
   customer: {
     id: string;
@@ -204,11 +205,33 @@ export async function preflightCampaignMailing(
     };
   }
 
-  const { data: organization } = await admin
+  const { data: organizationRow } = await admin
     .from("organizations")
-    .select("id, name, is_active, onboarding_status")
+    .select(
+      "id, name, is_active, onboarding_status, industry:industries(id, name, slug)"
+    )
     .eq("id", campaign.organization_id)
     .maybeSingle();
+
+  const industryRel = organizationRow?.industry as
+    | { name?: string | null }
+    | { name?: string | null }[]
+    | null
+    | undefined;
+  const industryName = Array.isArray(industryRel)
+    ? industryRel[0]?.name ?? null
+    : industryRel?.name ?? null;
+
+  const organization = organizationRow
+    ? {
+        id: organizationRow.id as string,
+        name: organizationRow.name as string,
+        is_active: (organizationRow.is_active as boolean | null) ?? null,
+        onboarding_status:
+          (organizationRow.onboarding_status as string | null) ?? null,
+        industry_name: industryName,
+      }
+    : null;
 
   if (
     !organization ||

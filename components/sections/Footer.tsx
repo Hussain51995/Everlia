@@ -63,7 +63,20 @@ export function Footer() {
         </div>
 
         <div className="flex flex-col items-center justify-between gap-4 border-t border-[#C4EBF2] pt-6 text-[11px] font-medium text-[#6380a0] sm:flex-row">
-          <span>© 2026 Everlia, Inc. All rights reserved.</span>
+          <div className="flex flex-col items-center gap-1 sm:items-start">
+            <span>© 2026 Everlia, Inc. All rights reserved.</span>
+            <span>
+              Developed by{" "}
+              <a
+                href="https://invowork.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#446688] transition-colors hover:text-[#38B2D1]"
+              >
+                invowork.com
+              </a>
+            </span>
+          </div>
           <div className="flex gap-6">
             <a href="#" className="transition-colors hover:text-[#0B1F3D]">
               Privacy

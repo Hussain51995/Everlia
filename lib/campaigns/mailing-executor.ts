@@ -1,4 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getAppUrl } from "@/lib/app-url";
+import { loadOrganizationBrandingFieldValues } from "@/lib/cards/organization-branding-fields";
 import { writeCampaignAuditEvent } from "@/lib/campaigns/audit";
 import { completeDueCampaigns } from "@/lib/campaigns/complete";
 import { todayInTimezone } from "@/lib/campaigns/civil-today";
@@ -227,29 +229,48 @@ export async function processClaimedMailing(
       .limit(1)
       .maybeSingle();
 
-    const [{ data: branding }, { data: creator }] = await Promise.all([
-      admin
-        .from("organization_branding")
-        .select("logo_url, sender_display_name")
-        .eq("organization_id", mailing.organization_id)
-        .maybeSingle(),
-      admin
-        .from("profiles")
-        .select("first_name, last_name, phone")
-        .eq("id", context.campaign.created_by)
-        .maybeSingle(),
-    ]);
+    const [{ data: branding }, { data: creator }, orgBrandFields] =
+      await Promise.all([
+        admin
+          .from("organization_branding")
+          .select("logo_url, sender_display_name")
+          .eq("organization_id", mailing.organization_id)
+          .maybeSingle(),
+        admin
+          .from("profiles")
+          .select("first_name, last_name, phone, work_email, avatar_url")
+          .eq("id", context.campaign.created_by)
+          .maybeSingle(),
+        loadOrganizationBrandingFieldValues(admin, mailing.organization_id),
+      ]);
 
     const baseFieldValues: GreetingCardFieldValues = {
       ...((mailing.field_values ?? {}) as GreetingCardFieldValues),
     };
     const campaignConfig =
       (context.campaign.configuration as Record<string, unknown> | null) ?? {};
-    const includeCompanyLogo = campaignConfig.includeCompanyLogo === true;
-    if (includeCompanyLogo && branding?.logo_url?.trim()) {
-      baseFieldValues.company_logo = branding.logo_url.trim();
+    const includeCompanyLogo = campaignConfig.includeCompanyLogo !== false;
+    if (includeCompanyLogo) {
+      if (orgBrandFields.company_logo) {
+        baseFieldValues.company_logo = orgBrandFields.company_logo;
+      } else {
+        delete baseFieldValues.company_logo;
+      }
+      if (orgBrandFields.organization_line) {
+        baseFieldValues.organization_line = orgBrandFields.organization_line;
+      } else {
+        delete baseFieldValues.organization_line;
+      }
     } else {
       delete baseFieldValues.company_logo;
+      delete baseFieldValues.organization_line;
+    }
+
+    const creatorAvatar = creator?.avatar_url?.trim();
+    if (creatorAvatar) {
+      baseFieldValues.profile_image = creatorAvatar;
+    } else {
+      delete baseFieldValues.profile_image;
     }
 
     const senderDisplay = branding?.sender_display_name?.trim();
@@ -292,8 +313,8 @@ export async function processClaimedMailing(
         last_name: senderLast,
         title: null,
         phone: creator?.phone ?? null,
-        email: null,
-        website: null,
+        email: creator?.work_email?.trim() || null,
+        website: getAppUrl(),
       },
       milestone: milestone
         ? {
