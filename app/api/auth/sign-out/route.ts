@@ -5,19 +5,20 @@ import { clearActiveOrganizationCookie } from "@/lib/auth/active-organization";
 export async function POST() {
   try {
     const supabase = createClient();
+    clearActiveOrganizationCookie();
+
     const { error } = await supabase.auth.signOut();
 
     if (error) {
-      return apiError(
-        { code: "SIGN_OUT_FAILED", message: error.message },
-        400
-      );
+      return apiSuccess({ signedOut: true, warning: error.message });
     }
-
-    clearActiveOrganizationCookie();
 
     return apiSuccess({ signedOut: true });
   } catch (error) {
+    try {
+      clearActiveOrganizationCookie();
+    } catch {
+    }
     return apiError(
       {
         code: "SERVER_ERROR",
