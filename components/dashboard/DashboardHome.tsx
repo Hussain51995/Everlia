@@ -7,6 +7,7 @@ import { MetricsOverview } from "@/components/dashboard/MetricsOverview";
 import { LeadFunnelBarChart } from "@/components/dashboard/charts/LeadFunnelBarChart";
 import { CampaignPieChart } from "@/components/dashboard/charts/CampaignPieChart";
 import { RecentActivityTable } from "@/components/dashboard/RecentActivityTable";
+import { SetupReminders } from "@/components/dashboard/SetupReminders";
 import {
   SparklesIcon,
   CalendarIcon,
@@ -139,6 +140,8 @@ export function DashboardHome() {
 
   return (
     <div className="space-y-6">
+      <SetupReminders />
+
       <div className="relative overflow-hidden rounded-3xl border border-[#C4EBF2] bg-[#0B1F3D] p-6 shadow-sm sm:p-7">
         <div
           className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#38B2D1]/25 blur-3xl"

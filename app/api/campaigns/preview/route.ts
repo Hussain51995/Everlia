@@ -123,13 +123,18 @@ export async function POST(request: Request) {
         )
       : null;
 
-    const baseFieldValues: GreetingCardFieldValues =
+    const brandingFields: GreetingCardFieldValues =
       input.includeCompanyLogo === false
         ? {}
         : await loadOrganizationBrandingFieldValues(
             supabase,
             ctx.organizationId
           );
+    const avatarUrl = profile?.avatar_url?.trim();
+    const baseFieldValues: GreetingCardFieldValues = {
+      ...brandingFields,
+      ...(avatarUrl ? { profile_image: avatarUrl } : {}),
+    };
 
     const preview = await generateCampaignArtworkPreview({
       designConfig: template.design_config as DesignConfig,

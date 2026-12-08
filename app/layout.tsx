@@ -12,9 +12,15 @@ export const metadata: Metadata = {
   title: siteTitle,
   description: siteDescription,
   applicationName: "Everlia",
+  authors: [{ name: "Invowork", url: "https://invowork.com" }],
+  creator: "Invowork",
+  publisher: "Everlia",
   icons: {
     icon: "/brand/everlia-logo.png",
     apple: "/brand/everlia-logo.png",
+  },
+  other: {
+    "developed-by": "invowork.com",
   },
   openGraph: {
     type: "website",

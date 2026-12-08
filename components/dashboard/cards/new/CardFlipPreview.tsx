@@ -2,6 +2,7 @@
 
 import type { CardTemplate } from "@/lib/types/cards";
 import { metaFromDesignConfig } from "@/lib/cards/template-meta";
+import { poweredByInkColor } from "@/lib/artwork/ink-color";
 import type { CardSide } from "./types";
 
 type CardFlipPreviewProps = {
@@ -16,6 +17,7 @@ type CardFlipPreviewProps = {
   website: string;
   organizationLogoUrl?: string | null;
   organizationBrandLine?: string | null;
+  profileImageUrl?: string | null;
 };
 
 function dearLine(customerName: string): string | null {
@@ -38,6 +40,7 @@ export function CardFlipPreview({
   website,
   organizationLogoUrl = null,
   organizationBrandLine = null,
+  profileImageUrl = null,
 }: CardFlipPreviewProps) {
   const frontMeta = metaFromDesignConfig(
     template.design_config,
@@ -138,40 +141,53 @@ export function CardFlipPreview({
                 alt={`${template.name} back preview`}
                 className="h-full w-full object-cover"
               />
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex w-[52%] flex-col px-5 pb-4 pt-5">
-                <div className="space-y-2">
+              <div className="pointer-events-none absolute inset-0 flex flex-col px-5 pb-3 pt-5">
+                <div className="w-[52%] space-y-2">
                   {organizationLogoUrl || organizationBrandLine ? (
                     <div className="flex items-center gap-2">
                       {organizationLogoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={organizationLogoUrl}
                           alt=""
                           className="h-7 w-7 shrink-0 object-contain"
                         />
                       ) : null}
-                        {organizationBrandLine ? (
-                          <p
-                            className="truncate text-[10px] font-extrabold"
-                            style={{ color: backMeta.bodyColor }}
-                          >
-                            {organizationBrandLine}
-                          </p>
-                        ) : null}
-                    </div>
-                  ) : null}
-                  {hasSenderInfo ? (
-                    <div className="space-y-1.5">
-                      {senderName ? (
+                      {organizationBrandLine ? (
                         <p
-                          className="text-[11px] font-extrabold"
-                          style={{ color: backMeta.headingColor }}
+                          className="truncate text-[10px] font-extrabold"
+                          style={{ color: backMeta.bodyColor }}
                         >
-                          {senderName}
+                          {organizationBrandLine}
                         </p>
                       ) : null}
+                    </div>
+                  ) : null}
+                  {hasSenderInfo || profileImageUrl ? (
+                    <div className="space-y-1.5">
+                      {(profileImageUrl || senderName) && (
+                        <div className="flex items-center gap-2">
+                          {profileImageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={profileImageUrl}
+                              alt=""
+                              className="h-7 w-7 shrink-0 rounded-full object-cover"
+                            />
+                          ) : null}
+                          {senderName ? (
+                            <p
+                              className="text-[11px] font-extrabold"
+                              style={{ color: backMeta.headingColor }}
+                            >
+                              {senderName}
+                            </p>
+                          ) : null}
+                        </div>
+                      )}
                       {phone ? (
                         <p
-                          className="text-[9px]"
+                          className={`text-[9px] ${profileImageUrl ? "pl-9" : ""}`}
                           style={{ color: backMeta.bodyColor }}
                         >
                           {phone}
@@ -179,7 +195,7 @@ export function CardFlipPreview({
                       ) : null}
                       {emailAddress ? (
                         <p
-                          className="break-all text-[9px]"
+                          className={`break-all text-[9px] ${profileImageUrl ? "pl-9" : ""}`}
                           style={{ color: backMeta.bodyColor }}
                         >
                           {emailAddress}
@@ -187,7 +203,7 @@ export function CardFlipPreview({
                       ) : null}
                       {website ? (
                         <p
-                          className="break-all text-[9px]"
+                          className={`break-all text-[9px] ${profileImageUrl ? "pl-9" : ""}`}
                           style={{ color: backMeta.bodyColor }}
                         >
                           {website}
@@ -195,40 +211,50 @@ export function CardFlipPreview({
                       ) : null}
                     </div>
                   ) : null}
+                </div>
 
-                  <div className="flex items-end gap-3 pt-3">
+                <div className="mt-auto flex items-end justify-between gap-3">
+                  <div
+                    className="grid h-12 w-12 place-items-center rounded-md border border-black/10 bg-white/90"
+                    aria-hidden
+                  >
                     <div
-                      className="grid h-14 w-14 place-items-center rounded-md border border-black/10 bg-white/90"
-                      aria-hidden
-                    >
-                      <div
-                        className="h-10 w-10"
-                        style={{
-                          backgroundImage:
-                            "repeating-linear-gradient(90deg,#111 0 2px,transparent 2px 4px),repeating-linear-gradient(0deg,#111 0 2px,transparent 2px 4px)",
-                          backgroundSize: "4px 4px",
-                          opacity: 0.85,
-                        }}
-                      />
-                    </div>
+                      className="h-8 w-8"
+                      style={{
+                        backgroundColor: backMeta.bodyColor,
+                        WebkitMaskImage:
+                          "repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 4px),repeating-linear-gradient(0deg,#000 0 2px,transparent 2px 4px)",
+                        maskImage:
+                          "repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 4px),repeating-linear-gradient(0deg,#000 0 2px,transparent 2px 4px)",
+                        WebkitMaskSize: "4px 4px",
+                        maskSize: "4px 4px",
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-1 items-center justify-center pb-0.5">
                     <div
-                      className="flex h-10 min-w-[7rem] items-center gap-1.5 rounded-md px-2"
-                      style={{ backgroundColor: `${backMeta.accentColor}22` }}
+                      className="flex items-center gap-1.5 rounded-full border border-white/50 px-3 py-1.5 shadow-sm backdrop-blur-md"
+                      style={{
+                        color: poweredByInkColor(backMeta.bodyColor),
+                        background:
+                          "linear-gradient(180deg, rgba(255,255,255,0.88), rgba(244,248,251,0.84))",
+                      }}
                     >
-                      <span
-                        className="grid h-6 w-6 place-items-center rounded-md text-[8px] font-black text-white"
-                        style={{ backgroundColor: backMeta.accentColor }}
-                      >
-                        E
+                      <span className="text-[8px] font-semibold tracking-wide">
+                        Powered by
                       </span>
-                      <span
-                        className="text-[9px] font-extrabold tracking-tight"
-                        style={{ color: backMeta.headingColor }}
-                      >
-                        Everlia™
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/brand/everlia-logo.png"
+                        alt=""
+                        className="h-4 w-4 object-contain"
+                      />
+                      <span className="text-[8px] font-extrabold tracking-tight">
+                        Everlia
                       </span>
                     </div>
                   </div>
+                  <div className="w-12 shrink-0" aria-hidden />
                 </div>
               </div>
             </div>

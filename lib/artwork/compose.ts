@@ -4,16 +4,17 @@ import type { Font } from "opentype.js";
 import type { DesignConfig, DesignField, GreetingCardFieldValues } from "@/lib/types/cards";
 import { generateQrPngBuffer } from "@/lib/artwork/qr";
 import {
+  HEADSHOT_LAYOUT,
   ORG_LOGO_LAYOUT,
-  everliaBrandRectFromQr,
+  POWERED_BY_LAYOUT,
+  SENDER_CONTACT_LAYOUT,
   normalizeBackQrFields,
   POSTCARD_PDF_WIDTH_PT,
   POSTCARD_PDF_HEIGHT_PT,
 } from "@/lib/artwork/types";
 import {
   isEverliaBrandLogoUrl,
-  logoColorsFromFields,
-  renderEverliaLogoPng,
+  renderPoweredByEverliaPng,
 } from "@/lib/artwork/everlia-logo";
 import { getAppUrl } from "@/lib/app-url";
 
@@ -562,16 +563,39 @@ async function composeSide(options: {
 }): Promise<Buffer> {
   const { backgroundUrl, fields, values, qrToken, width, height } = options;
   const background = await fetchBuffer(backgroundUrl);
+  const contactTextColor =
+    fields.find((f) => f.key === "phone")?.color ??
+    fields.find((f) => f.key === "email_address")?.color ??
+    fields.find((f) => f.key === "sender_name")?.color ??
+    "#557393";
 
   const composites: OverlayOptions[] = [];
+
+  const hasHeadshot = Boolean(values.profile_image?.trim());
 
   for (const field of fields) {
     if (field.type === "text") {
       if (field.key === "organization_line") continue;
+      if (field.key === "sender_name") continue;
       const value = values[field.key]?.trim();
       if (!value) continue;
+
+      let textField = field;
+      if (
+        !hasHeadshot &&
+        (field.key === "phone" ||
+          field.key === "email_address" ||
+          field.key === "website")
+      ) {
+        textField = {
+          ...field,
+          x: SENDER_CONTACT_LAYOUT.x,
+          width: SENDER_CONTACT_LAYOUT.width,
+        };
+      }
+
       composites.push({
-        input: await textSvgOverlay(width, height, field, value),
+        input: await textSvgOverlay(width, height, textField, value),
         top: 0,
         left: 0,
       });
@@ -582,6 +606,60 @@ async function composeSide(options: {
       const imageUrl = values[field.key];
       const w = field.width ?? 200;
       const h = field.height ?? 200;
+
+      if (field.key === "profile_image") {
+        const headshotUrl = imageUrl?.trim() ?? "";
+        const senderName = values.sender_name?.trim() ?? "";
+        if (!headshotUrl && !senderName) continue;
+
+        const nameField =
+          fields.find((f) => f.key === "sender_name" && f.type === "text") ??
+          null;
+        const fontSize =
+          nameField?.fontSize ?? SENDER_CONTACT_LAYOUT.nameFontSize;
+        let nameX = SENDER_CONTACT_LAYOUT.x;
+        const nameY = field.y + Math.round((h - fontSize) / 2);
+
+        if (headshotUrl) {
+          try {
+            const imgBuf = await fetchBuffer(headshotUrl);
+            const diameter = Math.min(w, h);
+            const clipped = await circularClip(imgBuf, diameter);
+            composites.push({
+              input: clipped,
+              top: Math.round(field.y + (h - diameter) / 2),
+              left: Math.round(field.x + (w - diameter) / 2),
+            });
+            nameX = field.x + w + HEADSHOT_LAYOUT.gap;
+          } catch {
+          }
+        }
+
+        if (senderName) {
+          const textField: DesignField = {
+            key: "sender_name",
+            type: "text",
+            x: nameX,
+            y: nameY,
+            width:
+              nameField?.width ??
+              SENDER_CONTACT_LAYOUT.width -
+                Math.max(0, nameX - SENDER_CONTACT_LAYOUT.x),
+            fontSize,
+            color: nameField?.color,
+            align: "left",
+            fontWeight: nameField?.fontWeight ?? "bold",
+            maxLines: nameField?.maxLines ?? SENDER_CONTACT_LAYOUT.nameMaxLines,
+            lineHeight: nameField?.lineHeight ?? 1.2,
+          };
+          composites.push({
+            input: await textSvgOverlay(width, height, textField, senderName),
+            top: 0,
+            left: 0,
+          });
+        }
+        continue;
+      }
 
       if (field.key === "company_logo") {
         const logoUrl = imageUrl?.trim() ?? "";
@@ -677,7 +755,11 @@ async function composeSide(options: {
     if (field.type === "qr") {
       const size = field.size ?? field.width ?? 280;
       const respondUrl = `${getAppUrl()}/respond/${qrToken}`;
-      const qrBuf = await generateQrPngBuffer(respondUrl, size);
+      const qrBuf = await generateQrPngBuffer(
+        respondUrl,
+        size,
+        contactTextColor
+      );
       composites.push({
         input: qrBuf,
         top: Math.round(field.y),
@@ -686,23 +768,33 @@ async function composeSide(options: {
     }
   }
 
-  const qrField = fields.find((f) => f.type === "qr" || f.key === "qr_code");
-  if (qrField) {
-    const accent =
-      fields.find((f) => f.key === "company_logo")?.color ??
-      fields.find((f) => f.key === "website")?.color;
-    const sender = fields.find((f) => f.key === "sender_name")?.color;
-    const muted = fields.find((f) => f.key === "phone")?.color;
-    const brandRect = everliaBrandRectFromQr(qrField);
-    const brandBuf = await renderEverliaLogoPng(
-      brandRect.width,
-      brandRect.height,
-      logoColorsFromFields({ accent, sender, muted })
+  const isBackSide = fields.some((f) => f.type === "qr" || f.key === "qr_code");
+  if (isBackSide) {
+    const left = Math.round(POWERED_BY_LAYOUT.x);
+    const top = Math.round(POWERED_BY_LAYOUT.y);
+    const stripW = POWERED_BY_LAYOUT.width;
+    const stripH = POWERED_BY_LAYOUT.height;
+
+    let backdropPlate: Buffer | undefined;
+    try {
+      backdropPlate = await sharp(background)
+        .resize(width, height, { fit: "cover" })
+        .extract({ left, top, width: stripW, height: stripH })
+        .png()
+        .toBuffer();
+    } catch {
+    }
+
+    const poweredBy = await renderPoweredByEverliaPng(
+      stripW,
+      stripH,
+      contactTextColor,
+      { backdropPlate }
     );
     composites.push({
-      input: brandBuf,
-      top: brandRect.y,
-      left: brandRect.x,
+      input: poweredBy,
+      top,
+      left,
     });
   }
 

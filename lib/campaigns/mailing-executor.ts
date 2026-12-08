@@ -238,7 +238,7 @@ export async function processClaimedMailing(
           .maybeSingle(),
         admin
           .from("profiles")
-          .select("first_name, last_name, phone, work_email")
+          .select("first_name, last_name, phone, work_email, avatar_url")
           .eq("id", context.campaign.created_by)
           .maybeSingle(),
         loadOrganizationBrandingFieldValues(admin, mailing.organization_id),
@@ -264,6 +264,13 @@ export async function processClaimedMailing(
     } else {
       delete baseFieldValues.company_logo;
       delete baseFieldValues.organization_line;
+    }
+
+    const creatorAvatar = creator?.avatar_url?.trim();
+    if (creatorAvatar) {
+      baseFieldValues.profile_image = creatorAvatar;
+    } else {
+      delete baseFieldValues.profile_image;
     }
 
     const senderDisplay = branding?.sender_display_name?.trim();

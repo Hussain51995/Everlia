@@ -277,6 +277,7 @@ export function NewCardForm() {
       return;
     }
     try {
+      const profileImage = profile?.avatar_url?.trim();
       const fieldValues = {
         occasion_heading: occasionHeading.trim() || undefined,
         customer_name: formatDearCustomerName(customerName),
@@ -285,6 +286,7 @@ export function NewCardForm() {
         phone,
         email_address: emailAddress,
         website,
+        ...(profileImage ? { profile_image: profileImage } : {}),
         ...(includeCompanyLogo && brandingLogoUrl?.trim()
           ? { company_logo: brandingLogoUrl.trim() }
           : {}),
@@ -429,6 +431,7 @@ export function NewCardForm() {
           organizationBrandLine={
             includeCompanyLogo ? organizationBrandLine : null
           }
+          profileImageUrl={profile?.avatar_url?.trim() || null}
         />
       </div>
     </form>
