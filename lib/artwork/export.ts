@@ -1,13 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAppUrl } from "@/lib/app-url";
-
-function publicObjectUrl(bucket: string, path: string) {
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
-  if (!base) {
-    throw new Error("NEXT_PUBLIC_SUPABASE_URL is not configured");
-  }
-  return `${base}/storage/v1/object/public/${bucket}/${path}`;
-}
+import { publicObjectUrl } from "@/lib/storage/public-url";
 
 export async function uploadCardArtwork(options: {
   organizationId: string;

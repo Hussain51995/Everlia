@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCampaigns } from "@/hooks/campaigns";
@@ -28,6 +28,14 @@ export default function CampaignsPage() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("start") === "1") {
+      setDialogOpen(true);
+      router.replace("/dashboard/campaigns", { scroll: false });
+    }
+  }, [router]);
 
   const { data: campaigns, isLoading, isFetching, refetch } = useCampaigns({
     status: status || undefined,

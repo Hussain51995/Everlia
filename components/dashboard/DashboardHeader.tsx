@@ -223,7 +223,7 @@ export function DashboardHeader({ onOpenMobileSidebar }: DashboardHeaderProps) {
 
         <div className="flex items-center gap-1.5 rounded-xl border border-[#C4EBF2] bg-[#F0FAFC] p-1 pr-1.5">
           <img
-            src="/avatars/avatar-01.webp"
+            src={profile?.avatar_url?.trim() || "/avatars/avatar-01.webp"}
             alt="User"
             className="h-7 w-7 rounded-lg object-cover"
           />

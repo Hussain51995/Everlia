@@ -116,6 +116,7 @@ export function personalizeCampaignCard(
   const base: GreetingCardFieldValues = {
     ...(input.baseFieldValues ?? {}),
   };
+  delete base.sender_title;
 
   if (sender) {
     const senderName = [sender.first_name, sender.last_name]
@@ -123,7 +124,6 @@ export function personalizeCampaignCard(
       .filter(Boolean)
       .join(" ");
     if (senderName) base.sender_name = senderName;
-    if (sender.title?.trim()) base.sender_title = sender.title.trim();
     if (sender.phone?.trim()) base.phone = sender.phone.trim();
     if (sender.email?.trim()) base.email_address = sender.email.trim();
     if (sender.website?.trim()) base.website = sender.website.trim();

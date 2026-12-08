@@ -47,6 +47,7 @@ export type Profile = {
   work_email?: string | null;
   us_license_number?: string | null;
   us_license_state?: string | null;
+  avatar_url?: string | null;
 };
 
 export type OrganizationMembership = {

@@ -105,9 +105,7 @@ export default function CampaignDetailPage() {
           mailing.campaign_occasion?.message_template ?? null,
         campaignName: campaign.name,
         customerLabel,
-        includeCompanyLogo:
-          (campaign.configuration as Record<string, unknown> | null)
-            ?.includeCompanyLogo === true,
+        includeCompanyLogo: true,
       });
 
       setLightbox({
@@ -652,7 +650,6 @@ export default function CampaignDetailPage() {
 
           {campaign.template ? (
             <div className="overflow-hidden rounded-3xl border border-[#C4EBF2] bg-white shadow-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={
                   campaign.template.preview_image_url ||
@@ -760,7 +757,6 @@ function MailingsTable({
                       className="block h-12 w-[72px] overflow-hidden rounded-lg border border-[#C4EBF2] bg-[#F0FAFC] transition hover:ring-2 hover:ring-[#38B2D1]/40"
                       title="View artwork"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={frontUrl!}
                         alt=""

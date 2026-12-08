@@ -350,7 +350,7 @@ describe("Phase 3 master design field mapping", () => {
     expect(result.fieldValues.customer_name).toBe("Dear Alex");
     expect(result.fieldValues.personal_message?.length).toBeGreaterThan(10);
     expect(result.fieldValues.sender_name).toBe("Pat Lee");
-    expect(result.fieldValues.sender_title).toBe("Realtor");
+    expect(result.fieldValues.sender_title).toBeUndefined();
     expect(result.fieldValues.phone).toBe("555-0100");
   });
 
