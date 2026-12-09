@@ -32,6 +32,7 @@ export type CampaignArtworkPreviewInput = {
   includePdf?: boolean;
   fieldValues?: GreetingCardFieldValues;
   qrToken?: string;
+  templateSlug?: string;
 };
 
 export type CampaignArtworkPreviewResult = {
@@ -87,6 +88,7 @@ export async function generateCampaignArtworkPreview(
     backBackgroundUrl: input.backBackgroundUrl,
     fieldValues,
     qrToken,
+    templateSlug: input.templateSlug,
   });
 
   let pdf: Buffer | undefined;

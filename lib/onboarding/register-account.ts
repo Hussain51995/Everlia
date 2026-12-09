@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmailVerificationEnabled } from "@/lib/auth/config";
 import { resendVerificationEmail } from "@/lib/auth/email-verification";
+import { rollbackAuthSignup } from "@/lib/auth/rollback-signup";
 import {
   slugifyOrganizationName,
   withSlugSuffix,
@@ -154,10 +155,14 @@ async function elevateToOwner(params: {
   }
 }
 
-async function sendVerification(email: string, firstName: string) {
+async function sendVerification(
+  email: string,
+  firstName: string,
+  userId?: string
+) {
   const emailVerificationEnabled = isEmailVerificationEnabled();
   if (emailVerificationEnabled) {
-    await resendVerificationEmail(email, firstName);
+    await resendVerificationEmail(email, firstName, userId);
   }
   return {
     emailVerificationEnabled,
@@ -212,44 +217,52 @@ export async function registerIndependentAccount(params: {
       emailConfirm: !emailVerificationEnabled,
     });
   } catch (error) {
-    const admin = createAdminClient();
-    await admin.from("organizations").delete().eq("id", org.id);
+    await rollbackAuthSignup({ organizationId: org.id });
     throw error;
   }
 
-  if (user?.id) {
-    await elevateToOwner({
-      userId: user.id,
-      organizationId: org.id,
-      status: emailVerificationEnabled ? "pending" : "active",
-    });
-    await createAdminClient()
-      .from("organizations")
-      .update({ created_by: user.id })
-      .eq("id", org.id);
-
-    if (!emailVerificationEnabled) {
-      await activatePendingMembershipsForVerifiedUser({
+  try {
+    if (user?.id) {
+      await elevateToOwner({
         userId: user.id,
-        userEmail: user.email ?? params.email,
+        organizationId: org.id,
+        status: emailVerificationEnabled ? "pending" : "active",
       });
+      await createAdminClient()
+        .from("organizations")
+        .update({ created_by: user.id })
+        .eq("id", org.id);
+
+      if (!emailVerificationEnabled) {
+        await activatePendingMembershipsForVerifiedUser({
+          userId: user.id,
+          userEmail: user.email ?? params.email,
+        });
+      }
     }
+
+    const verification = await sendVerification(
+      params.email,
+      params.firstName,
+      user?.id
+    );
+
+    return {
+      user: user ? { id: user.id, email: user.email ?? null } : null,
+      organizationId: org.id,
+      organizationName: org.name,
+      requiresEmailConfirmation: verification.requiresEmailConfirmation,
+      emailVerificationEnabled: verification.emailVerificationEnabled,
+      verificationLink: verification.verificationLink,
+      path: "independent",
+    };
+  } catch (error) {
+    await rollbackAuthSignup({
+      userId: user?.id ?? null,
+      organizationId: org.id,
+    });
+    throw error;
   }
-
-  const verification = await sendVerification(
-    params.email,
-    params.firstName
-  );
-
-  return {
-    user: user ? { id: user.id, email: user.email ?? null } : null,
-    organizationId: org.id,
-    organizationName: org.name,
-    requiresEmailConfirmation: verification.requiresEmailConfirmation,
-    emailVerificationEnabled: verification.emailVerificationEnabled,
-    verificationLink: verification.verificationLink,
-    path: "independent",
-  };
 }
 
 export async function registerOrganizationRequestAccount(params: {
@@ -298,52 +311,61 @@ export async function registerOrganizationRequestAccount(params: {
       emailConfirm: !emailVerificationEnabled,
     });
   } catch (error) {
-    const admin = createAdminClient();
-    await admin.from("organizations").delete().eq("id", org.id);
+    await rollbackAuthSignup({ organizationId: org.id });
     throw error;
   }
 
-  if (user?.id) {
-    await elevateToOwner({ userId: user.id, organizationId: org.id });
-    await createAdminClient()
-      .from("organizations")
-      .update({ created_by: user.id })
-      .eq("id", org.id);
+  try {
+    if (user?.id) {
+      await elevateToOwner({ userId: user.id, organizationId: org.id });
+      await createAdminClient()
+        .from("organizations")
+        .update({ created_by: user.id })
+        .eq("id", org.id);
+    }
+
+    const admin = createAdminClient();
+    const { data: requestRow, error: requestError } = await admin
+      .from("organization_requests")
+      .insert({
+        industry_id: params.industryId,
+        requesting_user_id: user!.id,
+        requested_name: params.organizationName.trim(),
+        requested_domain: requestedDomain,
+        requested_workspace_type: params.workspaceType,
+        status: "pending",
+        resulting_organization_id: org.id,
+      })
+      .select("id")
+      .single();
+
+    if (requestError || !requestRow) {
+      throw new Error(
+        requestError?.message ?? "Failed to create organization request"
+      );
+    }
+
+    const verification = await sendVerification(
+      params.email,
+      params.firstName,
+      user?.id
+    );
+
+    return {
+      user: user ? { id: user.id, email: user.email ?? null } : null,
+      organizationId: org.id,
+      organizationName: org.name,
+      requestId: requestRow.id as string,
+      requiresEmailConfirmation: verification.requiresEmailConfirmation,
+      emailVerificationEnabled: verification.emailVerificationEnabled,
+      verificationLink: verification.verificationLink,
+      path: "organization_request",
+    };
+  } catch (error) {
+    await rollbackAuthSignup({
+      userId: user?.id ?? null,
+      organizationId: org.id,
+    });
+    throw error;
   }
-
-  const admin = createAdminClient();
-  const { data: requestRow, error: requestError } = await admin
-    .from("organization_requests")
-    .insert({
-      industry_id: params.industryId,
-      requesting_user_id: user!.id,
-      requested_name: params.organizationName.trim(),
-      requested_domain: requestedDomain,
-      requested_workspace_type: params.workspaceType,
-      status: "pending",
-      resulting_organization_id: org.id,
-    })
-    .select("id")
-    .single();
-
-  if (requestError || !requestRow) {
-    throw new Error(requestError?.message ?? "Failed to create organization request");
-  }
-
-
-  const verification = await sendVerification(
-    params.email,
-    params.firstName
-  );
-
-  return {
-    user: user ? { id: user.id, email: user.email ?? null } : null,
-    organizationId: org.id,
-    organizationName: org.name,
-    requestId: requestRow.id as string,
-    requiresEmailConfirmation: verification.requiresEmailConfirmation,
-    emailVerificationEnabled: verification.emailVerificationEnabled,
-    verificationLink: verification.verificationLink,
-    path: "organization_request",
-  };
 }

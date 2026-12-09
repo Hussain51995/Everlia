@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import {
+  confirmUserEmailById,
+  parseEmailVerificationToken,
+} from "@/lib/auth/email-verification";
 import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/activate-memberships";
 
 function getSupabaseEnv() {
@@ -21,16 +25,32 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get("code");
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
+  const verifyToken = searchParams.get("verify_token");
   const nextParam = searchParams.get("next") || "/dashboard";
   const next = nextParam.startsWith("/") ? nextParam : "/dashboard";
 
-  const isEmailVerificationFlow = next.startsWith("/sign-in");
+  const isEmailVerificationFlow =
+    next.startsWith("/sign-in") || Boolean(verifyToken);
 
   const redirectWithVerified = (status: "success" | "error") => {
     const url = new URL("/sign-in", origin);
     url.searchParams.set("verified", status);
     return NextResponse.redirect(url);
   };
+
+  if (verifyToken) {
+    try {
+      const payload = parseEmailVerificationToken(verifyToken);
+      const user = await confirmUserEmailById(payload.userId);
+      await activatePendingMembershipsForVerifiedUser({
+        userId: payload.userId,
+        userEmail: user?.email ?? payload.email,
+      });
+      return redirectWithVerified("success");
+    } catch {
+      return redirectWithVerified("error");
+    }
+  }
 
   let response = isEmailVerificationFlow
     ? redirectWithVerified("success")
@@ -43,6 +63,9 @@ export async function GET(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => {
+          request.cookies.set(name, value);
+        });
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });
@@ -53,6 +76,9 @@ export async function GET(request: NextRequest) {
   let verifyError: { message: string } | null = null;
 
   if (tokenHash && type) {
+    if (type === "magiclink" && isEmailVerificationFlow) {
+      return redirectWithVerified("error");
+    }
     const { error } = await supabase.auth.verifyOtp({
       type,
       token_hash: tokenHash,
@@ -72,24 +98,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(
       new URL("/sign-in?error=auth_callback", origin)
     );
-  }
-
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user?.id) {
-      await activatePendingMembershipsForVerifiedUser({
-        userId: user.id,
-        userEmail: user.email ?? null,
-      });
-    }
-  } catch {
-  }
-
-  if (isEmailVerificationFlow) {
-    await supabase.auth.signOut();
-    return response;
   }
 
   return response;

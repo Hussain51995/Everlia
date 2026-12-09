@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   apiError,
   apiSuccess,
@@ -10,6 +11,16 @@ import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/acti
 import { signInSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 
+async function findAuthUserByEmail(email: string) {
+  const admin = createAdminClient();
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: "magiclink",
+    email,
+  });
+  if (error) return null;
+  return data.user ?? null;
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -19,14 +30,32 @@ export async function POST(request: Request) {
       return validationError(firstZodError(parsed.error, "Invalid sign-in data"));
     }
 
+    const email = parsed.data.email.trim().toLowerCase();
     const supabase = createClient();
     const { data: signInData, error } = await supabase.auth.signInWithPassword({
-      email: parsed.data.email,
+      email,
       password: parsed.data.password,
     });
 
     if (error) {
-      return apiError(mapAuthError(error.message), 401);
+      const mapped = mapAuthError(error.message);
+      if (mapped.code === "INVALID_CREDENTIALS") {
+        try {
+          const authUser = await findAuthUserByEmail(email);
+          if (authUser && !authUser.email_confirmed_at) {
+            return apiError(
+              {
+                code: "EMAIL_NOT_CONFIRMED",
+                message:
+                  "Please confirm your email before signing in. Open the latest verification link, or use Resend verification email.",
+              },
+              401
+            );
+          }
+        } catch {
+        }
+      }
+      return apiError(mapped, 401);
     }
 
     const signedInUser = signInData.user;
@@ -34,7 +63,7 @@ export async function POST(request: Request) {
       try {
         await activatePendingMembershipsForVerifiedUser({
           userId: signedInUser.id,
-          userEmail: signedInUser.email ?? parsed.data.email,
+          userEmail: signedInUser.email ?? email,
         });
       } catch {
       }

@@ -122,11 +122,16 @@ export function useSignOut() {
   const clearSession = useAuthStore((state) => state.clearSession);
 
   return useMutation({
-    mutationFn: () =>
-      apiClient<{ signedOut: boolean }>("/api/auth/sign-out", {
-        method: "POST",
-      }),
-    onSuccess: async () => {
+    mutationFn: async () => {
+      try {
+        return await apiClient<{ signedOut: boolean }>("/api/auth/sign-out", {
+          method: "POST",
+        });
+      } catch {
+        return { signedOut: false as const };
+      }
+    },
+    onSettled: async () => {
       clearSession();
       await clearPrivateClientState(queryClient);
       queryClient.setQueryData(authKeys.session(), null);
