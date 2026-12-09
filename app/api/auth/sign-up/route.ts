@@ -6,6 +6,7 @@ import {
 } from "@/lib/api/response";
 import { isEmailVerificationEnabled } from "@/lib/auth/config";
 import { resendVerificationEmail } from "@/lib/auth/email-verification";
+import { rollbackAuthSignup } from "@/lib/auth/rollback-signup";
 import { getSessionPayload } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +16,8 @@ import { signUpSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 
 export async function POST(request: Request) {
+  let createdUserId: string | null = null;
+
   try {
     const body = await request.json();
     const parsed = signUpSchema.safeParse(body);
@@ -24,7 +27,7 @@ export async function POST(request: Request) {
     }
 
     const {
-      email,
+      email: rawEmail,
       password,
       firstName,
       lastName,
@@ -34,6 +37,7 @@ export async function POST(request: Request) {
       usLicenseState,
       organizationId,
     } = parsed.data;
+    const email = rawEmail.trim().toLowerCase();
 
     await assertActiveOrganization(organizationId);
 
@@ -60,47 +64,58 @@ export async function POST(request: Request) {
       return apiError(mapAuthError(error.message), 400);
     }
 
-    if (emailVerificationEnabled) {
-      await resendVerificationEmail(email, firstName);
+    createdUserId = data.user?.id ?? null;
+
+    try {
+      if (emailVerificationEnabled) {
+        await resendVerificationEmail(email, firstName, data.user?.id);
+        return apiSuccess({
+          user: data.user
+            ? { id: data.user.id, email: data.user.email ?? null }
+            : null,
+          session: null,
+          requiresEmailConfirmation: true,
+          emailVerificationEnabled,
+          verificationLink: null,
+        });
+      }
+
+      if (data.user?.id) {
+        await activatePendingMembershipsForVerifiedUser({
+          userId: data.user.id,
+          userEmail: data.user.email ?? email,
+        });
+      }
+
+      const supabase = createClient();
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (signInError) {
+        throw new Error(signInError.message);
+      }
+
+      const session = await getSessionPayload();
+
       return apiSuccess({
         user: data.user
           ? { id: data.user.id, email: data.user.email ?? null }
           : null,
-        session: null,
-        requiresEmailConfirmation: true,
+        session,
+        requiresEmailConfirmation: false,
         emailVerificationEnabled,
         verificationLink: null,
       });
+    } catch (postCreateError) {
+      await rollbackAuthSignup({ userId: createdUserId });
+      const message =
+        postCreateError instanceof Error
+          ? postCreateError.message
+          : "Sign up failed";
+      return apiError(mapAuthError(message), 400);
     }
-
-    if (data.user?.id) {
-      await activatePendingMembershipsForVerifiedUser({
-        userId: data.user.id,
-        userEmail: data.user.email ?? email,
-      });
-    }
-
-    const supabase = createClient();
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (signInError) {
-      return apiError(mapAuthError(signInError.message), 400);
-    }
-
-    const session = await getSessionPayload();
-
-    return apiSuccess({
-      user: data.user
-        ? { id: data.user.id, email: data.user.email ?? null }
-        : null,
-      session,
-      requiresEmailConfirmation: false,
-      emailVerificationEnabled,
-      verificationLink: null,
-    });
   } catch (error) {
     return apiError(
       {
