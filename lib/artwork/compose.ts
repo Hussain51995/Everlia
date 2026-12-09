@@ -1,13 +1,27 @@
 import sharp, { type OverlayOptions } from "sharp";
 import { PDFDocument } from "pdf-lib";
 import type { Font } from "opentype.js";
-import type { DesignConfig, DesignField, GreetingCardFieldValues } from "@/lib/types/cards";
+import type {
+  BackChromeColors,
+  DesignConfig,
+  DesignField,
+  GreetingCardFieldValues,
+} from "@/lib/types/cards";
+import {
+  applySlugBackFieldColors,
+  applySlugFrontFieldColors,
+  getTemplateMeta,
+  resolveBackChrome,
+} from "@/lib/cards/template-meta";
 import { generateQrPngBuffer } from "@/lib/artwork/qr";
 import {
+  CONTACT_SEPARATOR_LAYOUT,
   HEADSHOT_LAYOUT,
   ORG_LOGO_LAYOUT,
   POWERED_BY_LAYOUT,
   SENDER_CONTACT_LAYOUT,
+  contactSeparatorX,
+  escapeXml,
   normalizeBackQrFields,
   POSTCARD_PDF_WIDTH_PT,
   POSTCARD_PDF_HEIGHT_PT,
@@ -308,14 +322,34 @@ type PreparedTextLayout = {
   letterSpacing: number;
   lines: Array<{ text: string; x: number; baselineY: number }>;
   needsShadow: boolean;
+  shadowColor: string;
 };
+
+function shadowFillFromHex(hex: string, alpha = 0.55): string {
+  const raw = hex.trim().replace(/^#/, "");
+  const normalized =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((c) => `${c}${c}`)
+          .join("")
+      : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+    return `rgba(10,8,12,${alpha})`;
+  }
+  const r = parseInt(normalized.slice(0, 2), 16);
+  const g = parseInt(normalized.slice(2, 4), 16);
+  const b = parseInt(normalized.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
 
 function prepareTextLayout(
   width: number,
   field: DesignField,
   value: string,
   font: Font,
-  fontId: BundledFontId
+  fontId: BundledFontId,
+  shadowColorHex?: string
 ): PreparedTextLayout {
   const fontSize = field.fontSize ?? 36;
   const color = field.color ?? "#0B1F3D";
@@ -357,6 +391,7 @@ function prepareTextLayout(
     letterSpacing,
     lines,
     needsShadow: isLightFillColor(color),
+    shadowColor: shadowFillFromHex(shadowColorHex ?? "#0A080C", 0.55),
   };
 }
 
@@ -376,7 +411,7 @@ async function renderTextWithGlyphPaths(
       if (d) {
         if (layout.needsShadow) {
           pathNodes.push(
-            `<path d="${d}" fill="rgba(10,8,12,0.55)" transform="translate(0 2)"/>`
+            `<path d="${d}" fill="${layout.shadowColor}" transform="translate(0 2)"/>`
           );
         }
         pathNodes.push(`<path d="${d}" fill="${layout.color}"/>`);
@@ -450,7 +485,7 @@ async function renderTextWithGlyphPngs(
           layout.fontId,
           char,
           layout.fontSize,
-          "rgba(10,8,12,0.55)"
+          layout.shadowColor
         );
         if (shadow?.png.length) {
           composites.push({
@@ -500,11 +535,19 @@ async function textSvgOverlay(
   width: number,
   height: number,
   field: DesignField,
-  value: string
+  value: string,
+  shadowColorHex?: string
 ): Promise<Buffer> {
   const fontId = resolveBundledFontId(field);
   const font = await getBundledFont(fontId);
-  const layout = prepareTextLayout(width, field, value, font, fontId);
+  const layout = prepareTextLayout(
+    width,
+    field,
+    value,
+    font,
+    fontId,
+    shadowColorHex
+  );
   if (layout.lines.length === 0) {
     return sharp({
       create: {
@@ -553,6 +596,96 @@ async function circularClip(imgBuf: Buffer, size: number): Promise<Buffer> {
     .toBuffer();
 }
 
+async function circularHeadshotWithBorder(
+  imgBuf: Buffer,
+  outerSize: number,
+  photoSize: number,
+  borderColor = "#FFFFFF"
+): Promise<Buffer> {
+  const photo = await circularClip(imgBuf, photoSize);
+  const inset = Math.round((outerSize - photoSize) / 2);
+  const fill = escapeXml(borderColor);
+  const ring = Buffer.from(
+    `<svg width="${outerSize}" height="${outerSize}" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="${outerSize / 2}" cy="${outerSize / 2}" r="${outerSize / 2}" fill="${fill}"/>
+    </svg>`
+  );
+
+  return sharp(ring)
+    .composite([{ input: photo, top: inset, left: inset }])
+    .png()
+    .toBuffer();
+}
+
+async function contactSeparatorOverlay(
+  height: number,
+  color: string,
+  fullOpacity = false
+): Promise<Buffer> {
+  const w = CONTACT_SEPARATOR_LAYOUT.width;
+  const fill = escapeXml(color);
+  const opacity = fullOpacity ? 1 : 0.45;
+  return sharp(
+    Buffer.from(
+      `<svg width="${w}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+        <rect x="0" y="0" width="${w}" height="${height}" fill="${fill}" opacity="${opacity}"/>
+      </svg>`
+    )
+  )
+    .png()
+    .toBuffer();
+}
+
+type ContactIconKind = "phone" | "email" | "website";
+
+async function contactIconBadge(
+  kind: ContactIconKind,
+  size: number,
+  backgroundColor: string,
+  foregroundColor = "#FFFFFF"
+): Promise<Buffer> {
+  const fill = escapeXml(backgroundColor);
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size / 2;
+  const iconStroke = escapeXml(foregroundColor);
+  const sw = Math.max(1.5, size * 0.06);
+
+  let glyph = "";
+  if (kind === "phone") {
+    glyph = `<g fill="none" stroke="${iconStroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M${cx - size * 0.18} ${cy + size * 0.06}
+        c${size * 0.02}-${size * 0.22} ${size * 0.14}-${size * 0.32} ${size * 0.32}-${size * 0.3}
+        l${size * 0.02} ${size * 0.12}
+        c-${size * 0.08} 0-${size * 0.14} ${size * 0.06}-${size * 0.14} ${size * 0.14}
+        l${size * 0.1} ${size * 0.1}
+        c${size * 0.1}-${size * 0.06} ${size * 0.2}-${size * 0.04} ${size * 0.28} ${size * 0.04}
+        l-${size * 0.02} ${size * 0.12}
+        c-${size * 0.16} ${size * 0.06}-${size * 0.34} 0-${size * 0.46}-${size * 0.12}
+        -${size * 0.12}-${size * 0.12}-${size * 0.18}-${size * 0.3}-${size * 0.1}-${size * 0.46}z"/>
+    </g>`;
+  } else if (kind === "email") {
+    glyph = `<g fill="none" stroke="${iconStroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="${cx - size * 0.22}" y="${cy - size * 0.16}" width="${size * 0.44}" height="${size * 0.32}" rx="${size * 0.04}"/>
+      <path d="M${cx - size * 0.22} ${cy - size * 0.1} L${cx} ${cy + size * 0.04} L${cx + size * 0.22} ${cy - size * 0.1}"/>
+    </g>`;
+  } else {
+    glyph = `<g fill="none" stroke="${iconStroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="${cx}" cy="${cy}" r="${size * 0.22}"/>
+      <path d="M${cx - size * 0.22} ${cy} H${cx + size * 0.22}"/>
+      <path d="M${cx} ${cy - size * 0.22} C${cx - size * 0.1} ${cy - size * 0.08} ${cx - size * 0.1} ${cy + size * 0.08} ${cx} ${cy + size * 0.22}
+        C${cx + size * 0.1} ${cy + size * 0.08} ${cx + size * 0.1} ${cy - size * 0.08} ${cx} ${cy - size * 0.22}Z"/>
+    </g>`;
+  }
+
+  const svg = `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>
+    ${glyph}
+  </svg>`;
+
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
 async function composeSide(options: {
   backgroundUrl: string;
   fields: DesignField[];
@@ -560,14 +693,34 @@ async function composeSide(options: {
   qrToken: string;
   width: number;
   height: number;
+  backChrome?: BackChromeColors;
+  textShadowColor?: string;
 }): Promise<Buffer> {
-  const { backgroundUrl, fields, values, qrToken, width, height } = options;
+  const {
+    backgroundUrl,
+    fields,
+    values,
+    qrToken,
+    width,
+    height,
+    backChrome,
+    textShadowColor,
+  } = options;
   const background = await fetchBuffer(backgroundUrl);
   const contactTextColor =
     fields.find((f) => f.key === "phone")?.color ??
     fields.find((f) => f.key === "email_address")?.color ??
     fields.find((f) => f.key === "sender_name")?.color ??
     "#557393";
+  const iconBackground =
+    backChrome?.iconBackground ?? contactTextColor;
+  const iconForeground = backChrome?.iconForeground ?? "#FFFFFF";
+  const dividerColor = backChrome?.divider ?? contactTextColor;
+  const qrDark = backChrome?.qrDark ?? contactTextColor;
+  const qrLight = backChrome?.qrLight ?? "#00000000";
+  const poweredByColor = backChrome?.poweredBy ?? contactTextColor;
+  const footerBackground = backChrome?.footerBackground;
+  const headshotBorder = backChrome?.headshotBorder ?? "#FFFFFF";
 
   const composites: OverlayOptions[] = [];
 
@@ -580,22 +733,59 @@ async function composeSide(options: {
       const value = values[field.key]?.trim();
       if (!value) continue;
 
+      const isDetail =
+        field.key === "phone" ||
+        field.key === "email_address" ||
+        field.key === "website";
+
       let textField = field;
-      if (
-        !hasHeadshot &&
-        (field.key === "phone" ||
-          field.key === "email_address" ||
-          field.key === "website")
-      ) {
+      if (!hasHeadshot && isDetail) {
         textField = {
           ...field,
           x: SENDER_CONTACT_LAYOUT.x,
-          width: SENDER_CONTACT_LAYOUT.width,
+          width: SENDER_CONTACT_LAYOUT.textWidth,
         };
       }
 
+      if (hasHeadshot && isDetail) {
+        const kind: ContactIconKind =
+          field.key === "phone"
+            ? "phone"
+            : field.key === "email_address"
+              ? "email"
+              : "website";
+        const iconSize = SENDER_CONTACT_LAYOUT.iconSize;
+        try {
+          const icon = await contactIconBadge(
+            kind,
+            iconSize,
+            iconBackground,
+            iconForeground
+          );
+          composites.push({
+            input: icon,
+            top: Math.round(
+              field.y +
+                Math.round(
+                  ((field.fontSize ?? SENDER_CONTACT_LAYOUT.detailFontSize) -
+                    iconSize) /
+                    2
+                )
+            ),
+            left: Math.round(SENDER_CONTACT_LAYOUT.iconX),
+          });
+        } catch {
+        }
+      }
+
       composites.push({
-        input: await textSvgOverlay(width, height, textField, value),
+        input: await textSvgOverlay(
+          width,
+          height,
+          textField,
+          value,
+          textShadowColor
+        ),
         top: 0,
         left: 0,
       });
@@ -617,20 +807,49 @@ async function composeSide(options: {
           null;
         const fontSize =
           nameField?.fontSize ?? SENDER_CONTACT_LAYOUT.nameFontSize;
-        let nameX = SENDER_CONTACT_LAYOUT.x;
-        const nameY = field.y + Math.round((h - fontSize) / 2);
+        const nameX = hasHeadshot
+          ? (nameField?.x ?? SENDER_CONTACT_LAYOUT.detailsX)
+          : SENDER_CONTACT_LAYOUT.x;
+        const nameY =
+          nameField?.y ??
+          HEADSHOT_LAYOUT.y + SENDER_CONTACT_LAYOUT.nameTopInset;
 
         if (headshotUrl) {
           try {
             const imgBuf = await fetchBuffer(headshotUrl);
-            const diameter = Math.min(w, h);
-            const clipped = await circularClip(imgBuf, diameter);
+            const outer = Math.min(w, h);
+            const photoSize = Math.min(
+              HEADSHOT_LAYOUT.photoSize,
+              outer - HEADSHOT_LAYOUT.borderWidth * 2
+            );
+            const bordered = await circularHeadshotWithBorder(
+              imgBuf,
+              outer,
+              photoSize,
+              headshotBorder
+            );
             composites.push({
-              input: clipped,
-              top: Math.round(field.y + (h - diameter) / 2),
-              left: Math.round(field.x + (w - diameter) / 2),
+              input: bordered,
+              top: Math.round(field.y + (h - outer) / 2),
+              left: Math.round(field.x + (w - outer) / 2),
             });
-            nameX = field.x + w + HEADSHOT_LAYOUT.gap;
+
+            const sepH =
+              outer -
+              CONTACT_SEPARATOR_LAYOUT.topInset -
+              CONTACT_SEPARATOR_LAYOUT.bottomInset;
+            const sep = await contactSeparatorOverlay(
+              Math.max(1, sepH),
+              dividerColor,
+              Boolean(backChrome?.divider)
+            );
+            composites.push({
+              input: sep,
+              top: Math.round(
+                field.y + CONTACT_SEPARATOR_LAYOUT.topInset
+              ),
+              left: Math.round(contactSeparatorX()),
+            });
           } catch {
           }
         }
@@ -641,10 +860,7 @@ async function composeSide(options: {
             type: "text",
             x: nameX,
             y: nameY,
-            width:
-              nameField?.width ??
-              SENDER_CONTACT_LAYOUT.width -
-                Math.max(0, nameX - SENDER_CONTACT_LAYOUT.x),
+            width: nameField?.width ?? SENDER_CONTACT_LAYOUT.textWidth,
             fontSize,
             color: nameField?.color,
             align: "left",
@@ -653,7 +869,13 @@ async function composeSide(options: {
             lineHeight: nameField?.lineHeight ?? 1.2,
           };
           composites.push({
-            input: await textSvgOverlay(width, height, textField, senderName),
+            input: await textSvgOverlay(
+              width,
+              height,
+              textField,
+              senderName,
+              textShadowColor
+            ),
             top: 0,
             left: 0,
           });
@@ -694,13 +916,11 @@ async function composeSide(options: {
               (f) => f.key === "organization_line" && f.type === "text"
             ) ?? null;
           const fontSize = lineField?.fontSize ?? 28;
-          const contactColor =
-            fields.find((f) => f.key === "phone" && f.type === "text")?.color ??
-            fields.find((f) => f.key === "email_address" && f.type === "text")
+          const orgColor =
+            lineField?.color ??
+            fields.find((f) => f.key === "sender_name" && f.type === "text")
               ?.color ??
-            fields.find((f) => f.key === "website" && f.type === "text")
-              ?.color ??
-            lineField?.color;
+            fields.find((f) => f.key === "phone" && f.type === "text")?.color;
           const textField: DesignField = {
             key: "organization_line",
             type: "text",
@@ -710,13 +930,19 @@ async function composeSide(options: {
               Math.round((h - fontSize) / 2),
             width: lineField?.width ?? 700,
             fontSize,
-            color: contactColor,
+            color: orgColor,
             align: "left",
             fontWeight: lineField?.fontWeight ?? "bold",
             maxLines: 1,
           };
           composites.push({
-            input: await textSvgOverlay(width, height, textField, orgLine),
+            input: await textSvgOverlay(
+              width,
+              height,
+              textField,
+              orgLine,
+              textShadowColor
+            ),
             top: 0,
             left: 0,
           });
@@ -758,7 +984,8 @@ async function composeSide(options: {
       const qrBuf = await generateQrPngBuffer(
         respondUrl,
         size,
-        contactTextColor
+        qrDark,
+        qrLight
       );
       composites.push({
         input: qrBuf,
@@ -788,8 +1015,8 @@ async function composeSide(options: {
     const poweredBy = await renderPoweredByEverliaPng(
       stripW,
       stripH,
-      contactTextColor,
-      { backdropPlate }
+      poweredByColor,
+      { backdropPlate, footerBackground }
     );
     composites.push({
       input: poweredBy,
@@ -811,29 +1038,50 @@ export async function composePostcardArtwork(options: {
   backBackgroundUrl: string;
   fieldValues: GreetingCardFieldValues;
   qrToken: string;
+  templateSlug?: string;
 }): Promise<{ frontPng: Buffer; backPng: Buffer }> {
-  const { designConfig, frontBackgroundUrl, backBackgroundUrl, fieldValues, qrToken } =
-    options;
+  const {
+    designConfig,
+    frontBackgroundUrl,
+    backBackgroundUrl,
+    fieldValues,
+    qrToken,
+    templateSlug,
+  } = options;
 
   const width = designConfig.width;
   const height = designConfig.height;
 
+  const backChrome = resolveBackChrome(designConfig, templateSlug);
+  const slugMeta = templateSlug ? getTemplateMeta(templateSlug) : undefined;
+  const textShadowColor = slugMeta?.textShadowColor;
+  const frontFields = applySlugFrontFieldColors(
+    designConfig.front.fields,
+    templateSlug
+  );
+  const backFields = normalizeBackQrFields(
+    applySlugBackFieldColors(designConfig.back.fields, templateSlug)
+  );
+
   const [frontPng, backPng] = await Promise.all([
     composeSide({
       backgroundUrl: frontBackgroundUrl,
-      fields: designConfig.front.fields,
+      fields: frontFields,
       values: fieldValues,
       qrToken,
       width,
       height,
+      textShadowColor,
     }),
     composeSide({
       backgroundUrl: backBackgroundUrl,
-      fields: normalizeBackQrFields(designConfig.back.fields),
+      fields: backFields,
       values: fieldValues,
       qrToken,
       width,
       height,
+      backChrome,
+      textShadowColor,
     }),
   ]);
 

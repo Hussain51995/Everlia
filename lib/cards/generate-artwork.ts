@@ -47,6 +47,7 @@ export async function generateCardArtwork(params: {
   }
 
   const template = card.template as {
+    slug?: string;
     front_background_url: string;
     back_background_url: string;
     design_config: DesignConfig;
@@ -92,6 +93,7 @@ export async function generateCardArtwork(params: {
     backBackgroundUrl: template.back_background_url,
     fieldValues,
     qrToken,
+    templateSlug: template.slug,
   });
 
   const pdf = await postcardPngsToPdf(frontPng, backPng);

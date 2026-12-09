@@ -3,7 +3,8 @@ import QRCode from "qrcode";
 export async function generateQrPngBuffer(
   url: string,
   size = 280,
-  darkColor = "#0B1F3D"
+  darkColor = "#0B1F3D",
+  lightColor = "#00000000"
 ): Promise<Buffer> {
   return QRCode.toBuffer(url, {
     type: "png",
@@ -12,7 +13,7 @@ export async function generateQrPngBuffer(
     errorCorrectionLevel: "M",
     color: {
       dark: darkColor || "#0B1F3D",
-      light: "#00000000",
+      light: lightColor || "#00000000",
     },
   });
 }

@@ -1,4 +1,8 @@
-import type { DesignConfig, DesignField } from "@/lib/types/cards";
+import type {
+  BackChromeColors,
+  DesignConfig,
+  DesignField,
+} from "@/lib/types/cards";
 
 export const POSTCARD_WIDTH = 1800;
 export const POSTCARD_HEIGHT = 1200;
@@ -12,31 +16,46 @@ export const POSTCARD_PDF_HEIGHT_PT = 4.25 * 72;
 export const BACK_QR_LAYOUT = {
   size: 160,
   qrX: 80,
-  bottomMargin: 48,
-  qrY: POSTCARD_HEIGHT - 160 - 48,
+  bottomMargin: 44,
+  qrY: 996,
 } as const;
 
 export const POWERED_BY_LAYOUT = {
-  width: 520,
-  height: 56,
-  bottomMargin: 44,
-  x: Math.round((POSTCARD_WIDTH - 520) / 2),
-  y: POSTCARD_HEIGHT - 56 - 44,
+  width: 548,
+  height: 62,
+  bottomMargin: 48,
+  x: 626,
+  y: 1090,
 } as const;
 
 export const ORG_LOGO_LAYOUT = {
-  x: 80,
-  y: 56,
-  width: 88,
-  height: 88,
+  x: 90,
+  y: 70,
+  width: 96,
+  height: 96,
   gap: 20,
 } as const;
 
 export const HEADSHOT_LAYOUT = {
-  x: ORG_LOGO_LAYOUT.x,
-  width: ORG_LOGO_LAYOUT.width,
-  height: ORG_LOGO_LAYOUT.height,
-  gap: ORG_LOGO_LAYOUT.gap,
+  x: 110,
+  y: 210,
+  width: 452,
+  height: 452,
+  photoSize: 420,
+  borderWidth: 16,
+  gap: 28,
+} as const;
+
+export const CONTACT_SEPARATOR_LAYOUT = {
+  width: 2,
+  insetFromHeadshot: 18,
+  topInset: 20,
+  bottomInset: 20,
+} as const;
+
+export const CONTACT_ICON_LAYOUT = {
+  size: 44,
+  gap: 16,
 } as const;
 
 export const ORG_BRAND_LINE_LAYOUT = {
@@ -48,15 +67,21 @@ export const ORG_BRAND_LINE_LAYOUT = {
   fontSize: 28,
 } as const;
 
+const CONTACT_COLUMN_X = 660;
+
 export const SENDER_CONTACT_LAYOUT = {
-  x: 80,
-  width: 820,
-  nameFontSize: 34,
+  x: 110,
+  detailsX: CONTACT_COLUMN_X,
+  textWidth: 1000,
+  nameFontSize: 64,
   nameMaxLines: 2,
-  detailFontSize: 22,
-  nameToPhoneGap: 52,
-  detailGap: 44,
-  headshotToPhoneGap: 20,
+  nameTopInset: 56,
+  detailFontSize: 32,
+  nameToPhoneGap: 88,
+  detailGap: 80,
+  iconSize: CONTACT_ICON_LAYOUT.size,
+  iconGap: CONTACT_ICON_LAYOUT.gap,
+  iconX: CONTACT_COLUMN_X - CONTACT_ICON_LAYOUT.size - CONTACT_ICON_LAYOUT.gap,
 } as const;
 
 const SENDER_CONTACT_KEYS = [
@@ -65,6 +90,27 @@ const SENDER_CONTACT_KEYS = [
   "email_address",
   "website",
 ] as const;
+
+export function headshotOuterRight(): number {
+  return HEADSHOT_LAYOUT.x + HEADSHOT_LAYOUT.width;
+}
+
+export function contactSeparatorX(): number {
+  return (
+    headshotOuterRight() + CONTACT_SEPARATOR_LAYOUT.insetFromHeadshot
+  );
+}
+
+export function contactStackYs() {
+  const nameY = HEADSHOT_LAYOUT.y + SENDER_CONTACT_LAYOUT.nameTopInset;
+  const phone = nameY + SENDER_CONTACT_LAYOUT.nameFontSize + 36;
+  return {
+    sender_name: nameY,
+    phone,
+    email_address: phone + SENDER_CONTACT_LAYOUT.detailGap,
+    website: phone + SENDER_CONTACT_LAYOUT.detailGap * 2,
+  } as const satisfies Record<(typeof SENDER_CONTACT_KEYS)[number], number>;
+}
 
 export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
   const { size, qrX, qrY } = BACK_QR_LAYOUT;
@@ -77,8 +123,6 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
   let accentColor: string | undefined;
 
   const withoutTitle = fields.filter((field) => field.key !== "sender_title");
-
-  const contactStartY = ORG_LOGO_LAYOUT.y + ORG_LOGO_LAYOUT.height + 24;
 
   const mapped = withoutTitle.map((field) => {
     if (field.key === "company_logo" && field.type === "image") {
@@ -97,7 +141,7 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
       return {
         ...field,
         x: HEADSHOT_LAYOUT.x,
-        y: contactStartY,
+        y: HEADSHOT_LAYOUT.y,
         width: HEADSHOT_LAYOUT.width,
         height: HEADSHOT_LAYOUT.height,
         shape: "circle" as const,
@@ -142,7 +186,7 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
       key: "profile_image",
       type: "image",
       x: HEADSHOT_LAYOUT.x,
-      y: contactStartY,
+      y: HEADSHOT_LAYOUT.y,
       width: HEADSHOT_LAYOUT.width,
       height: HEADSHOT_LAYOUT.height,
       shape: "circle",
@@ -155,6 +199,8 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
     mapped.find((f) => f.key === "website" && f.type === "text")?.color ??
     senderColor;
 
+  const organizationColor = senderColor ?? contactTextColor;
+
   if (!hasOrganizationLine) {
     mapped.push({
       key: "organization_line",
@@ -163,7 +209,7 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
       y: ORG_BRAND_LINE_LAYOUT.y,
       width: ORG_BRAND_LINE_LAYOUT.width,
       fontSize: ORG_BRAND_LINE_LAYOUT.fontSize,
-      color: contactTextColor,
+      color: organizationColor,
       align: "left",
       fontWeight: "bold",
       maxLines: 1,
@@ -173,35 +219,26 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
     for (let i = 0; i < mapped.length; i++) {
       const field = mapped[i];
       if (field?.key === "organization_line" && field.type === "text") {
-        mapped[i] = { ...field, color: contactTextColor ?? field.color };
+        mapped[i] = {
+          ...field,
+          color: field.color ?? organizationColor,
+        };
       }
     }
   }
 
   const nameFontSize = SENDER_CONTACT_LAYOUT.nameFontSize;
-  const nameBesideHeadshotX =
-    HEADSHOT_LAYOUT.x + HEADSHOT_LAYOUT.width + HEADSHOT_LAYOUT.gap;
-  const nameBesideHeadshotY =
-    contactStartY + Math.round((HEADSHOT_LAYOUT.height - nameFontSize) / 2);
-  const detailsX = nameBesideHeadshotX;
-  const phoneY =
-    contactStartY +
-    HEADSHOT_LAYOUT.height +
-    SENDER_CONTACT_LAYOUT.headshotToPhoneGap;
-  const contactY: Record<(typeof SENDER_CONTACT_KEYS)[number], number> = {
-    sender_name: nameBesideHeadshotY,
-    phone: phoneY,
-    email_address: phoneY + SENDER_CONTACT_LAYOUT.detailGap,
-    website: phoneY + SENDER_CONTACT_LAYOUT.detailGap * 2,
-  };
+  const detailsX = SENDER_CONTACT_LAYOUT.detailsX;
+  const contactY = contactStackYs();
+  const textWidth = SENDER_CONTACT_LAYOUT.textWidth;
 
   const withContact = mapped.map((field) => {
     if (field.key === "sender_name" && field.type === "text") {
       return {
         ...field,
-        x: nameBesideHeadshotX,
+        x: detailsX,
         y: contactY.sender_name,
-        width: SENDER_CONTACT_LAYOUT.width - (nameBesideHeadshotX - SENDER_CONTACT_LAYOUT.x),
+        width: textWidth,
         fontSize: field.fontSize ?? nameFontSize,
         maxLines: field.maxLines ?? SENDER_CONTACT_LAYOUT.nameMaxLines,
       };
@@ -211,7 +248,7 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
         ...field,
         x: detailsX,
         y: contactY.phone,
-        width: SENDER_CONTACT_LAYOUT.width - (detailsX - SENDER_CONTACT_LAYOUT.x),
+        width: textWidth,
         fontSize: field.fontSize ?? SENDER_CONTACT_LAYOUT.detailFontSize,
         maxLines: 1,
       };
@@ -221,7 +258,7 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
         ...field,
         x: detailsX,
         y: contactY.email_address,
-        width: SENDER_CONTACT_LAYOUT.width - (detailsX - SENDER_CONTACT_LAYOUT.x),
+        width: textWidth,
         fontSize: field.fontSize ?? SENDER_CONTACT_LAYOUT.detailFontSize,
         maxLines: 1,
       };
@@ -236,7 +273,7 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
         ...field,
         x: detailsX,
         y: contactY.website,
-        width: SENDER_CONTACT_LAYOUT.width - (detailsX - SENDER_CONTACT_LAYOUT.x),
+        width: textWidth,
         fontSize: field.fontSize ?? SENDER_CONTACT_LAYOUT.detailFontSize,
         color: detailColor,
         maxLines: 1,
@@ -284,7 +321,8 @@ export function normalizeBackQrFields(fields: DesignField[]): DesignField[] {
 
 export function defaultDesignConfig(
   frontFields: DesignField[],
-  backFields: DesignField[]
+  backFields: DesignField[],
+  backChrome?: BackChromeColors
 ): DesignConfig {
   return {
     width: POSTCARD_WIDTH,
@@ -293,6 +331,7 @@ export function defaultDesignConfig(
     orientation: "landscape",
     front: { fields: frontFields },
     back: { fields: backFields },
+    ...(backChrome ? { backChrome } : {}),
   };
 }
 

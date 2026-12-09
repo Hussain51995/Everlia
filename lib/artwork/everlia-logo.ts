@@ -131,27 +131,38 @@ async function renderCapsuleMask(width: number, height: number): Promise<Buffer>
 async function renderPoweredByCapsuleBackdrop(
   width: number,
   height: number,
-  backdropPlate?: Buffer
+  backdropPlate?: Buffer,
+  footerBackground?: string
 ): Promise<Buffer> {
   const mask = await renderCapsuleMask(width, height);
   const layers: OverlayOptions[] = [];
-
-  if (backdropPlate) {
-    const blurred = await sharp(backdropPlate)
-      .resize(width, height, { fit: "cover" })
-      .blur(16)
-      .modulate({ brightness: 1.12 })
-      .png()
-      .toBuffer();
-    const frosted = await sharp(blurred)
-      .composite([{ input: mask, blend: "dest-in" }])
-      .png()
-      .toBuffer();
-    layers.push({ input: frosted, top: 0, left: 0 });
-  }
-
   const radius = Math.round(height / 2);
-  const veilSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+
+  if (footerBackground) {
+    const solidSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="${width}" height="${height}" rx="${radius}" ry="${radius}" fill="${footerBackground}"/>
+</svg>`;
+    layers.push({
+      input: await sharp(Buffer.from(solidSvg)).png().toBuffer(),
+      top: 0,
+      left: 0,
+    });
+  } else {
+    if (backdropPlate) {
+      const blurred = await sharp(backdropPlate)
+        .resize(width, height, { fit: "cover" })
+        .blur(16)
+        .modulate({ brightness: 1.12 })
+        .png()
+        .toBuffer();
+      const frosted = await sharp(blurred)
+        .composite([{ input: mask, blend: "dest-in" }])
+        .png()
+        .toBuffer();
+      layers.push({ input: frosted, top: 0, left: 0 });
+    }
+
+    const veilSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="veil" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0.82"/>
@@ -161,11 +172,12 @@ async function renderPoweredByCapsuleBackdrop(
   </defs>
   <rect x="0" y="0" width="${width}" height="${height}" rx="${radius}" ry="${radius}" fill="url(#veil)"/>
 </svg>`;
-  layers.push({
-    input: await sharp(Buffer.from(veilSvg)).png().toBuffer(),
-    top: 0,
-    left: 0,
-  });
+    layers.push({
+      input: await sharp(Buffer.from(veilSvg)).png().toBuffer(),
+      top: 0,
+      left: 0,
+    });
+  }
 
   return sharp({
     create: {
@@ -184,7 +196,7 @@ export async function renderPoweredByEverliaPng(
   width: number,
   height: number,
   textColor = "#557393",
-  options?: { backdropPlate?: Buffer }
+  options?: { backdropPlate?: Buffer; footerBackground?: string }
 ): Promise<Buffer> {
   const ink = poweredByInkColor(textColor);
   const font = await getLogoFont();
@@ -230,7 +242,8 @@ export async function renderPoweredByEverliaPng(
   const capsule = await renderPoweredByCapsuleBackdrop(
     width,
     height,
-    options?.backdropPlate
+    options?.backdropPlate,
+    options?.footerBackground
   );
 
   return sharp({
