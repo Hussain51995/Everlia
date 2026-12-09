@@ -15,21 +15,17 @@ function campaignWizardStorageKey() {
 }
 
 const scopedWizardStorage = {
-  getItem: (name: string) => {
+  getItem: (_name: string) => {
     if (typeof window === "undefined") return null;
-    return (
-      localStorage.getItem(campaignWizardStorageKey()) ??
-      localStorage.getItem(name)
-    );
+    return localStorage.getItem(campaignWizardStorageKey());
   },
   setItem: (_name: string, value: string) => {
     if (typeof window === "undefined") return;
     localStorage.setItem(campaignWizardStorageKey(), value);
   },
-  removeItem: (name: string) => {
+  removeItem: (_name: string) => {
     if (typeof window === "undefined") return;
     localStorage.removeItem(campaignWizardStorageKey());
-    localStorage.removeItem(name);
   },
 };
 

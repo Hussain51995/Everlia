@@ -51,6 +51,17 @@ export type DesignField = {
   fontStyle?: "normal" | "italic";
 };
 
+export type BackChromeColors = {
+  iconBackground?: string;
+  iconForeground?: string;
+  divider?: string;
+  qrDark?: string;
+  qrLight?: string;
+  poweredBy?: string;
+  footerBackground?: string;
+  headshotBorder?: string;
+};
+
 export type DesignConfig = {
   width: number;
   height: number;
@@ -58,6 +69,7 @@ export type DesignConfig = {
   orientation: "landscape" | "portrait";
   front: { fields: DesignField[] };
   back: { fields: DesignField[] };
+  backChrome?: BackChromeColors;
 };
 
 export type CardTemplate = {

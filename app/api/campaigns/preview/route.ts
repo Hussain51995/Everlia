@@ -140,6 +140,7 @@ export async function POST(request: Request) {
       designConfig: template.design_config as DesignConfig,
       frontBackgroundUrl: template.front_background_url,
       backBackgroundUrl: template.back_background_url,
+      templateSlug: template.slug,
       customer,
       sender: {
         first_name: profile?.first_name,

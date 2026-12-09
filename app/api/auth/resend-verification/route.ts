@@ -21,14 +21,14 @@ export async function POST(request: Request) {
       return validationError(firstZodError(parsed.error, "Invalid email"));
     }
 
+    const email = parsed.data.email.trim().toLowerCase();
+
     if (isEmailVerificationEnabled()) {
-      await resendVerificationEmail(parsed.data.email);
+      await resendVerificationEmail(email);
       return apiSuccess({ sent: true, verificationLink: null });
     }
 
-    const verificationLink = await generateEmailVerificationLink(
-      parsed.data.email
-    );
+    const verificationLink = await generateEmailVerificationLink(email);
     return apiSuccess({ sent: false, verificationLink });
   } catch (error) {
     const message =

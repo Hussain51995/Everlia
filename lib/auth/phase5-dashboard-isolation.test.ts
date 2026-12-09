@@ -58,6 +58,23 @@ describe("Phase 5 dashboard isolation", () => {
     );
   });
 
+  it("sign-out always clears local session and private caches", () => {
+    const src = read("hooks/auth/use-auth-mutations.ts");
+    expect(src).toContain("export function useSignOut");
+    expect(src).toContain("onSettled");
+    expect(src).toMatch(/onSettled:[\s\S]*clearSession\(\)/);
+    expect(src).toMatch(/onSettled:[\s\S]*clearPrivateClientState\(queryClient\)/);
+    expect(src).toMatch(
+      /mutationFn:[\s\S]*catch[\s\S]*signedOut: false/
+    );
+
+    const route = read("app/api/auth/sign-out/route.ts");
+    expect(route.indexOf("clearActiveOrganizationCookie()")).toBeLessThan(
+      route.indexOf("supabase.auth.signOut()")
+    );
+    expect(route).toContain("apiSuccess({ signedOut: true, warning:");
+  });
+
   it("notifications query key includes user id", () => {
     const src = read("components/dashboard/DashboardHeader.tsx");
     expect(src).toContain('["notifications", userId ?? "none"]');
@@ -68,6 +85,7 @@ describe("Phase 5 dashboard isolation", () => {
     expect(src).toContain("CAMPAIGN_WIZARD_STORAGE_PREFIX");
     expect(src).toContain("organizationId");
     expect(src).toContain("userId");
+    expect(src).not.toContain("localStorage.getItem(name)");
   });
 
   it("documents that customers have no org-wide email uniqueness", () => {

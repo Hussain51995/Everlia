@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   resendVerificationEmail,
 } from "@/lib/auth/email-verification";
+import { rollbackAuthSignup } from "@/lib/auth/rollback-signup";
 import { getAppUrl } from "@/lib/auth/session";
 
 export function generateTemporaryPassword() {
@@ -40,47 +41,54 @@ export async function createPendingUser(input: CreatePendingUserInput) {
     throw new Error(createError.message);
   }
 
-  if (input.emailVerificationEnabled) {
-    await resendVerificationEmail(input.email);
+  const userId = created.user?.id ?? null;
+
+  try {
+    if (input.emailVerificationEnabled) {
+      await resendVerificationEmail(input.email, null, userId ?? undefined);
+
+      return {
+        user: created.user,
+        requiresEmailConfirmation: true as const,
+        sessionEstablished: false as const,
+      };
+    }
+
+    const { data: linkData, error: linkError } =
+      await admin.auth.admin.generateLink({
+        type: "magiclink",
+        email: input.email,
+        options: { redirectTo },
+      });
+
+    if (linkError) {
+      throw new Error(linkError.message);
+    }
+
+    const tokenHash = linkData.properties?.hashed_token;
+    if (!tokenHash) {
+      throw new Error("Failed to establish setup session");
+    }
+
+    const supabase = createClient();
+    const { error: verifyError } = await supabase.auth.verifyOtp({
+      type: "magiclink",
+      token_hash: tokenHash,
+    });
+
+    if (verifyError) {
+      throw new Error(verifyError.message);
+    }
 
     return {
       user: created.user,
-      requiresEmailConfirmation: true as const,
-      sessionEstablished: false as const,
+      requiresEmailConfirmation: false as const,
+      sessionEstablished: true as const,
     };
+  } catch (error) {
+    await rollbackAuthSignup({ userId });
+    throw error;
   }
-
-  const { data: linkData, error: linkError } =
-    await admin.auth.admin.generateLink({
-      type: "magiclink",
-      email: input.email,
-      options: { redirectTo },
-    });
-
-  if (linkError) {
-    throw new Error(linkError.message);
-  }
-
-  const tokenHash = linkData.properties?.hashed_token;
-  if (!tokenHash) {
-    throw new Error("Failed to establish setup session");
-  }
-
-  const supabase = createClient();
-  const { error: verifyError } = await supabase.auth.verifyOtp({
-    type: "magiclink",
-    token_hash: tokenHash,
-  });
-
-  if (verifyError) {
-    throw new Error(verifyError.message);
-  }
-
-  return {
-    user: created.user,
-    requiresEmailConfirmation: false as const,
-    sessionEstablished: true as const,
-  };
 }
 
 export { resendVerificationEmail };
