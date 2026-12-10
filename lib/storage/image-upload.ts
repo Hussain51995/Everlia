@@ -1,5 +1,10 @@
-const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
-const MAX_BYTES = 5 * 1024 * 1024;
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  IMAGE_UPLOAD_MAX_BYTES,
+} from "@/lib/storage/image-requirements";
+
+const ALLOWED_MIME = new Set<string>(ALLOWED_IMAGE_MIME_TYPES);
+const MAX_BYTES = IMAGE_UPLOAD_MAX_BYTES;
 
 const EXT_BY_MIME: Record<string, string> = {
   "image/png": "png",
