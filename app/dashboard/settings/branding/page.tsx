@@ -4,9 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiUpload, ApiClientError } from "@/lib/api/client";
+import { ORG_LOGO_LAYOUT, POSTCARD_DPI } from "@/lib/artwork/types";
+import {
+  IMAGE_UPLOAD_ACCEPT,
+  IMAGE_UPLOAD_MAX_MB,
+  validateClientImageFile,
+} from "@/lib/storage/image-requirements";
 import type { OrganizationBranding } from "@/lib/types/cards";
 import { useToast } from "@/components/ui/Toast";
 import { ThemeLoader } from "@/components/ui/ThemeLoader";
+import { ImageUploadGuidelines } from "@/components/dashboard/settings/ImageUploadGuidelines";
 import {
   fieldLabelClass,
   primaryButtonClass,
@@ -136,6 +143,20 @@ export default function BrandingSettingsPage() {
   const busy =
     saveSender.isPending || uploadLogo.isPending || clearLogo.isPending;
 
+  const handleLogoFileChange = (file: File | undefined) => {
+    if (!file) return;
+    const validationError = validateClientImageFile(file, "Logo");
+    if (validationError) {
+      showToast({
+        tone: "error",
+        title: "Invalid logo file",
+        description: validationError,
+      });
+      return;
+    }
+    uploadLogo.mutate(file);
+  };
+
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
@@ -159,8 +180,8 @@ export default function BrandingSettingsPage() {
         <div>
           <p className={fieldLabelClass}>Organization logo</p>
           <p className="mt-1 text-xs text-[#557393]">
-            PNG, JPEG, or WebP up to 5MB. Transparent backgrounds work best on
-            the card back.
+            Used on the back of printed postcards next to your organization
+            name when branding is enabled.
           </p>
 
           {logoUrl.trim() ? (
@@ -184,11 +205,12 @@ export default function BrandingSettingsPage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept={IMAGE_UPLOAD_ACCEPT}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) uploadLogo.mutate(file);
+                  e.target.value = "";
+                  handleLogoFileChange(file);
                 }}
               />
               <button
@@ -213,6 +235,33 @@ export default function BrandingSettingsPage() {
               </button>
             </div>
           ) : null}
+
+          <ImageUploadGuidelines
+            title="Organization logo requirements"
+            specs={[
+              {
+                label: "Accepted file types",
+                value: "PNG, JPEG (.jpg / .jpeg), or WebP (no SVG or GIF)",
+              },
+              {
+                label: "Maximum file size",
+                value: `Up to ${IMAGE_UPLOAD_MAX_MB} MB`,
+              },
+              {
+                label: "Recommended dimensions",
+                value: `Square (1:1), at least 200 × 200 px (400 × 400 px+ ideal for sharp print)`,
+              },
+              {
+                label: "Print size & fit",
+                value: `Scaled proportionally to fit a ${ORG_LOGO_LAYOUT.width} × ${ORG_LOGO_LAYOUT.height} px slot (${POSTCARD_DPI} DPI) without cropping`,
+              },
+            ]}
+            tips={[
+              "Use a PNG or WebP with a transparent background so no solid white box appears on colored postcard backs.",
+              "Trim extra transparent padding around the logo so it appears full-size beside your organization name.",
+              "High-contrast logos work best across both light and dark postcard themes.",
+            ]}
+          />
         </div>
 
         <form
