@@ -4,10 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiUpload, ApiClientError } from "@/lib/api/client";
+import { HEADSHOT_LAYOUT, POSTCARD_DPI } from "@/lib/artwork/types";
+import {
+  IMAGE_UPLOAD_ACCEPT,
+  IMAGE_UPLOAD_MAX_MB,
+  validateClientImageFile,
+} from "@/lib/storage/image-requirements";
 import type { Profile } from "@/lib/types/auth";
 import { useAuthStore } from "@/stores/auth-store";
 import { useToast } from "@/components/ui/Toast";
 import { ThemeLoader } from "@/components/ui/ThemeLoader";
+import { ImageUploadGuidelines } from "@/components/dashboard/settings/ImageUploadGuidelines";
 import {
   fieldLabelClass,
   primaryButtonClass,
@@ -161,6 +168,20 @@ export default function ProfileSettingsPage() {
   const busy =
     saveProfile.isPending || uploadAvatar.isPending || clearAvatar.isPending;
 
+  const handleHeadshotFileChange = (file: File | undefined) => {
+    if (!file) return;
+    const validationError = validateClientImageFile(file, "Headshot photo");
+    if (validationError) {
+      showToast({
+        tone: "error",
+        title: "Invalid headshot file",
+        description: validationError,
+      });
+      return;
+    }
+    uploadAvatar.mutate(file);
+  };
+
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
@@ -174,30 +195,32 @@ export default function ProfileSettingsPage() {
           Your profile
         </h1>
         <p className="mt-1 text-sm text-[#557393]">
-          Update your photo and contact details. Campaign card backs use your
-          name, phone, and work email from this profile.
+          Update your headshot and contact details. Postcard backs and recipient
+          greeting pages use your headshot, name, phone, and work email from
+          this profile.
         </p>
       </div>
 
       <div className="space-y-4 rounded-3xl border border-[#C4EBF2] bg-white p-5 shadow-sm sm:p-6">
         <div>
-          <p className={fieldLabelClass}>Profile photo</p>
+          <p className={fieldLabelClass}>Profile photo (Headshot)</p>
           <div className="mt-3 flex flex-wrap items-center gap-4">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={avatarUrl || FALLBACK_AVATAR}
-              alt="Profile avatar"
-              className="h-16 w-16 rounded-2xl object-cover ring-2 ring-[#C4EBF2]"
+              alt="Profile headshot preview"
+              className="h-20 w-20 rounded-full object-cover object-center ring-2 ring-[#C4EBF2]"
             />
             <div className="flex flex-wrap gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept={IMAGE_UPLOAD_ACCEPT}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) uploadAvatar.mutate(file);
+                  e.target.value = "";
+                  handleHeadshotFileChange(file);
                 }}
               />
               <button
@@ -222,10 +245,33 @@ export default function ProfileSettingsPage() {
               </button>
             </div>
           </div>
-          <p className="mt-2 text-xs text-[#557393]">
-            PNG, JPEG, or WebP up to 5MB. Shown in the dashboard — not printed on
-            postcard artwork.
-          </p>
+
+          <ImageUploadGuidelines
+            title="Headshot photo requirements"
+            specs={[
+              {
+                label: "Accepted file types",
+                value: "PNG, JPEG (.jpg / .jpeg), or WebP (no SVG or GIF)",
+              },
+              {
+                label: "Maximum file size",
+                value: `Up to ${IMAGE_UPLOAD_MAX_MB} MB`,
+              },
+              {
+                label: "Recommended dimensions",
+                value: `Square (1:1), minimum ${HEADSHOT_LAYOUT.photoSize} × ${HEADSHOT_LAYOUT.photoSize} px (500 × 500 px – 1000 × 1000 px ideal)`,
+              },
+              {
+                label: "Print crop & shape",
+                value: `Center-cropped into a ${HEADSHOT_LAYOUT.photoSize} × ${HEADSHOT_LAYOUT.photoSize} px circle (${POSTCARD_DPI} DPI) on postcard backs`,
+              },
+            ]}
+            tips={[
+              "Center your face and leave a little space above your head and around your shoulders so the circular crop does not clip edges.",
+              "Avoid blurry, low-resolution thumbnails below 420 px — they can look pixelated when printed.",
+              "This headshot appears on mailed postcard backs, recipient greeting pages, and your dashboard profile.",
+            ]}
+          />
         </div>
 
         <form
