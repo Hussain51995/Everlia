@@ -9,30 +9,41 @@ import {
   ArrowIcon,
   AlertCircleIcon,
   CheckCircleIcon,
+  RefreshCwIcon,
 } from "@/components/ui/Icons";
-import { useUpdatePassword } from "@/hooks/auth";
+import { useSignOut, useUpdatePassword } from "@/hooks/auth";
 import { ApiClientError } from "@/lib/api/client";
 import { updatePasswordSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 
-export function ResetPasswordForm() {
+interface ResetPasswordFormProps {
+  hasValidSession: boolean;
+  linkError?: string | null;
+}
+
+export function ResetPasswordForm({
+  hasValidSession,
+  linkError,
+}: ResetPasswordFormProps) {
   const updatePassword = useUpdatePassword();
+  const signOut = useSignOut();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(
+    !hasValidSession || linkError === "expired"
+  );
   const [success, setSuccess] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    if (password !== confirmPassword) {
-      setFormError("Passwords do not match");
-      return;
-    }
-
-    const parsed = updatePasswordSchema.safeParse({ password });
+    const parsed = updatePasswordSchema.safeParse({
+      password,
+      confirmPassword,
+    });
     if (!parsed.success) {
       setFormError(firstZodError(parsed.error, "Invalid password"));
       return;
@@ -41,6 +52,9 @@ export function ResetPasswordForm() {
     updatePassword.mutate(parsed.data, {
       onSuccess: () => setSuccess(true),
       onError: (error) => {
+        if (error instanceof ApiClientError && error.status === 401) {
+          setSessionExpired(true);
+        }
         setFormError(
           error instanceof ApiClientError
             ? error.message
@@ -75,6 +89,40 @@ export function ResetPasswordForm() {
     );
   }
 
+  if (sessionExpired) {
+    return (
+      <div className="space-y-4 py-2 text-center">
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-rose-200 bg-rose-50 text-rose-600">
+          <AlertCircleIcon className="h-7 w-7" />
+        </div>
+        <div>
+          <h3 className="text-lg font-extrabold text-[#0B1F3D]">
+            Reset link expired or invalid
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-[#557393]">
+            {formError ||
+              "This password reset link is invalid, expired, or has already been used. Request a new reset link to continue."}
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 pt-2">
+          <Link
+            href="/forgot-password"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#38B2D1] py-3 text-xs font-bold text-white shadow-md transition-all hover:bg-[#2ca0be]"
+          >
+            <RefreshCwIcon className="h-3.5 w-3.5" />
+            Request New Reset Link
+          </Link>
+          <Link
+            href="/sign-in"
+            className="inline-flex w-full items-center justify-center rounded-2xl border border-[#C4EBF2] bg-[#F0FAFC] py-2.5 text-xs font-bold text-[#0B1F3D] transition-all hover:bg-white"
+          >
+            Back to Sign In
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {formError ? (
@@ -103,6 +151,7 @@ export function ResetPasswordForm() {
           />
           <button
             type="button"
+            aria-label={showPassword ? "Hide password" : "Show password"}
             onClick={() => setShowPassword(!showPassword)}
             className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#557393] hover:text-[#0B1F3D]"
           >
@@ -149,6 +198,20 @@ export function ResetPasswordForm() {
           </>
         )}
       </button>
+
+      <div className="flex items-center justify-between pt-2 text-xs font-medium text-[#557393]">
+        <Link href="/forgot-password" className="font-bold text-[#38B2D1] hover:underline">
+          Request a new link
+        </Link>
+        <button
+          type="button"
+          disabled={signOut.isPending}
+          onClick={() => signOut.mutate()}
+          className="font-semibold text-[#557393] hover:text-[#0B1F3D] hover:underline disabled:opacity-60"
+        >
+          Cancel &amp; Sign In
+        </button>
+      </div>
     </form>
   );
 }

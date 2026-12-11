@@ -12,6 +12,9 @@ import {
 } from "@/lib/storage/image-requirements";
 import type { Profile } from "@/lib/types/auth";
 import { useAuthStore } from "@/stores/auth-store";
+import { useChangePassword } from "@/hooks/auth";
+import { changePasswordSchema } from "@/lib/validations/auth";
+import { firstZodError } from "@/lib/validations/errors";
 import { useToast } from "@/components/ui/Toast";
 import { ThemeLoader } from "@/components/ui/ThemeLoader";
 import { ImageUploadGuidelines } from "@/components/dashboard/settings/ImageUploadGuidelines";
@@ -37,6 +40,11 @@ export default function ProfileSettingsPage() {
   const [phone, setPhone] = useState("");
   const [workEmail, setWorkEmail] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const changePassword = useChangePassword();
 
   const profileQuery = useQuery({
     queryKey: ["profile"],
@@ -340,6 +348,119 @@ export default function ProfileSettingsPage() {
             disabled={busy}
           >
             {saveProfile.isPending ? "Saving…" : "Save profile"}
+          </button>
+        </form>
+      </div>
+
+      <div className="space-y-4 rounded-3xl border border-[#C4EBF2] bg-white p-5 shadow-sm sm:p-6">
+        <div>
+          <h2 className="text-lg font-extrabold text-[#0B1F3D]">
+            Change password
+          </h2>
+          <p className="mt-1 text-xs text-[#557393]">
+            Verify your current password to set a new password for your account.
+          </p>
+        </div>
+
+        <form
+          className="space-y-4 border-t border-[#C4EBF2] pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPasswordError(null);
+
+            const parsed = changePasswordSchema.safeParse({
+              currentPassword,
+              password: newPassword,
+              confirmPassword,
+            });
+            if (!parsed.success) {
+              setPasswordError(firstZodError(parsed.error, "Invalid password"));
+              return;
+            }
+
+            changePassword.mutate(parsed.data, {
+              onSuccess: () => {
+                setCurrentPassword("");
+                setNewPassword("");
+                setConfirmPassword("");
+                showToast({
+                  tone: "success",
+                  title: "Password changed",
+                  description: "Your account password has been updated.",
+                });
+              },
+              onError: (error) => {
+                setPasswordError(
+                  error instanceof ApiClientError
+                    ? error.message
+                    : "Unable to change password. Please try again."
+                );
+              },
+            });
+          }}
+        >
+          {passwordError ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700">
+              {passwordError}
+            </div>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className={fieldLabelClass} htmlFor="current-password">
+                Current password
+              </label>
+              <input
+                id="current-password"
+                type="password"
+                autoComplete="current-password"
+                className={textInputClass}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                disabled={changePassword.isPending}
+                required
+              />
+            </div>
+            <div>
+              <label className={fieldLabelClass} htmlFor="new-password">
+                New password
+              </label>
+              <input
+                id="new-password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Min. 8 characters"
+                className={textInputClass}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                disabled={changePassword.isPending}
+                required
+              />
+            </div>
+            <div>
+              <label className={fieldLabelClass} htmlFor="confirm-new-password">
+                Confirm new password
+              </label>
+              <input
+                id="confirm-new-password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Repeat new password"
+                className={textInputClass}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                disabled={changePassword.isPending}
+                required
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className={primaryButtonClass}
+            disabled={changePassword.isPending}
+          >
+            {changePassword.isPending ? "Updating…" : "Update password"}
           </button>
         </form>
       </div>

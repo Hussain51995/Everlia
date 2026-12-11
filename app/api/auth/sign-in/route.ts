@@ -7,6 +7,7 @@ import {
   validationError,
 } from "@/lib/api/response";
 import { getSessionPayload } from "@/lib/auth/session";
+import { clearPendingRecoveryCookie } from "@/lib/auth/recovery-session";
 import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/activate-memberships";
 import { signInSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
@@ -68,6 +69,8 @@ export async function POST(request: Request) {
       } catch {
       }
     }
+
+    clearPendingRecoveryCookie();
 
     const session = await getSessionPayload();
 
