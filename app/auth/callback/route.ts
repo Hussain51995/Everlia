@@ -6,6 +6,10 @@ import {
   parseEmailVerificationToken,
 } from "@/lib/auth/email-verification";
 import { activatePendingMembershipsForVerifiedUser } from "@/lib/onboarding/activate-memberships";
+import {
+  getRecoveryCookieOptions,
+  RECOVERY_PENDING_COOKIE,
+} from "@/lib/auth/recovery-session";
 
 function getSupabaseEnv() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -27,10 +31,15 @@ export async function GET(request: NextRequest) {
   const type = searchParams.get("type") as EmailOtpType | null;
   const verifyToken = searchParams.get("verify_token");
   const nextParam = searchParams.get("next") || "/dashboard";
-  const next = nextParam.startsWith("/") ? nextParam : "/dashboard";
+  const next =
+    nextParam.startsWith("/") && !nextParam.startsWith("//")
+      ? nextParam
+      : "/dashboard";
 
+  const isRecoveryFlow =
+    type === "recovery" || next.startsWith("/reset-password");
   const isEmailVerificationFlow =
-    next.startsWith("/sign-in") || Boolean(verifyToken);
+    !isRecoveryFlow && (next.startsWith("/sign-in") || Boolean(verifyToken));
 
   const redirectWithVerified = (status: "success" | "error") => {
     const url = new URL("/sign-in", origin);
@@ -95,8 +104,27 @@ export async function GET(request: NextRequest) {
     if (isEmailVerificationFlow) {
       return redirectWithVerified("error");
     }
+    if (isRecoveryFlow) {
+      const errorUrl = new URL("/reset-password", origin);
+      errorUrl.searchParams.set("error", "expired");
+      const errorResponse = NextResponse.redirect(errorUrl);
+      errorResponse.cookies.set(
+        RECOVERY_PENDING_COOKIE,
+        "",
+        getRecoveryCookieOptions(0)
+      );
+      return errorResponse;
+    }
     return NextResponse.redirect(
       new URL("/sign-in?error=auth_callback", origin)
+    );
+  }
+
+  if (isRecoveryFlow) {
+    response.cookies.set(
+      RECOVERY_PENDING_COOKIE,
+      "1",
+      getRecoveryCookieOptions()
     );
   }
 

@@ -6,12 +6,14 @@ import {
   unauthorizedError,
   validationError,
 } from "@/lib/api/response";
+import { clearActiveOrganizationCookie } from "@/lib/auth/active-organization";
+import { clearPendingRecoveryCookie } from "@/lib/auth/recovery-session";
 import { updatePasswordSchema } from "@/lib/validations/auth";
 import { firstZodError } from "@/lib/validations/errors";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = updatePasswordSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -24,6 +26,7 @@ export async function POST(request: Request) {
     } = await supabase.auth.getUser();
 
     if (!user) {
+      clearPendingRecoveryCookie();
       return unauthorizedError("Recovery session expired. Request a new link.");
     }
 
@@ -35,7 +38,17 @@ export async function POST(request: Request) {
       return apiError(mapAuthError(error.message), 400);
     }
 
-    return apiSuccess({ updated: true });
+    const { error: globalSignOutError } = await supabase.auth.signOut({
+      scope: "global",
+    });
+    if (globalSignOutError) {
+      await supabase.auth.signOut();
+    }
+
+    clearActiveOrganizationCookie();
+    clearPendingRecoveryCookie();
+
+    return apiSuccess({ updated: true, signedOut: true });
   } catch (error) {
     return apiError(
       {

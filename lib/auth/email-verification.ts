@@ -127,7 +127,24 @@ export async function generateEmailVerificationLink(
   return buildAppVerifyUrl(token);
 }
 
-export async function generatePasswordResetLink(email: string) {
+function isUserNotFoundError(error: {
+  message?: string;
+  status?: number;
+  code?: string;
+}) {
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    error.status === 404 ||
+    error.code === "user_not_found" ||
+    msg.includes("user not found") ||
+    msg.includes("no user") ||
+    msg.includes("unable to find user")
+  );
+}
+
+export async function generatePasswordResetLink(
+  email: string
+): Promise<string | null> {
   const admin = createAdminClient();
   const { data, error } = await admin.auth.admin.generateLink({
     type: "recovery",
@@ -138,6 +155,9 @@ export async function generatePasswordResetLink(email: string) {
   });
 
   if (error) {
+    if (isUserNotFoundError(error)) {
+      return null;
+    }
     throw new Error(error.message);
   }
 

@@ -7,6 +7,7 @@ export {
   useSignOut,
   useForgotPassword,
   useUpdatePassword,
+  useChangePassword,
   useResendVerification,
   useSetupPassword,
   useJoinOrganization,
