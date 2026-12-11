@@ -29,7 +29,8 @@ export function SignInForm() {
 
   useEffect(() => {
     const verified = searchParams.get("verified");
-    if (!verified || handledVerified.current) return;
+    const callbackError = searchParams.get("error");
+    if ((!verified && !callbackError) || handledVerified.current) return;
     handledVerified.current = true;
 
     if (verified === "success") {
@@ -45,10 +46,18 @@ export function SignInForm() {
         description:
           "That confirmation link is invalid or expired. Request a new one from sign-up.",
       });
+    } else if (callbackError === "auth_callback") {
+      showToast({
+        tone: "error",
+        title: "Link invalid or expired",
+        description:
+          "That authentication link is invalid or has expired. Please try again or request a new link.",
+      });
     }
 
     const url = new URL(window.location.href);
     url.searchParams.delete("verified");
+    url.searchParams.delete("error");
     window.history.replaceState({}, "", url.pathname + url.search);
   }, [searchParams, showToast]);
 

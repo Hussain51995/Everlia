@@ -98,18 +98,37 @@ export const resendVerificationSchema = z.object({
   email: emailSchema,
 });
 
-export const updatePasswordSchema = z.object({
+const passwordConfirmationFields = {
   password: passwordSchema,
-});
+  confirmPassword: z.string().min(1, "Confirm your password"),
+};
+
+function passwordsMatch(value: { password: string; confirmPassword: string }) {
+  return value.password === value.confirmPassword;
+}
+
+const passwordMatchParams = {
+  message: "Passwords do not match",
+  path: ["confirmPassword"],
+};
+
+export const updatePasswordSchema = z
+  .object(passwordConfirmationFields)
+  .refine(passwordsMatch, passwordMatchParams);
 
 export const setupPasswordSchema = z
+  .object(passwordConfirmationFields)
+  .refine(passwordsMatch, passwordMatchParams);
+
+export const changePasswordSchema = z
   .object({
-    password: passwordSchema,
-    confirmPassword: z.string().min(1, "Confirm your password"),
+    currentPassword: z.string().min(1, "Current password is required"),
+    ...passwordConfirmationFields,
   })
-  .refine((value) => value.password === value.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
+  .refine(passwordsMatch, passwordMatchParams)
+  .refine((value) => value.currentPassword !== value.password, {
+    message: "New password must be different from your current password",
+    path: ["password"],
   });
 
 export const organizationsQuerySchema = z.object({
@@ -169,6 +188,7 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 export type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 export type SetupPasswordInput = z.infer<typeof setupPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type CreateOrganizationInput = z.input<typeof createOrganizationSchema>;
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
 export type CreateIndustryInput = z.infer<typeof createIndustrySchema>;

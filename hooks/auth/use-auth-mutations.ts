@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api/client";
 import type { SessionPayload } from "@/lib/types/auth";
 import type {
+  ChangePasswordInput,
   ForgotPasswordInput,
   JoinOrganizationInput,
   ResendVerificationInput,
@@ -155,9 +156,30 @@ export function useForgotPassword() {
 }
 
 export function useUpdatePassword() {
+  const queryClient = useQueryClient();
+  const clearSession = useAuthStore((state) => state.clearSession);
+
   return useMutation({
     mutationFn: (input: UpdatePasswordInput) =>
-      apiClient<{ updated: boolean }>("/api/auth/update-password", {
+      apiClient<{ updated: boolean; signedOut?: boolean }>(
+        "/api/auth/update-password",
+        {
+          method: "POST",
+          body: input,
+        }
+      ),
+    onSuccess: async () => {
+      clearSession();
+      await clearPrivateClientState(queryClient);
+      queryClient.setQueryData(authKeys.session(), null);
+    },
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (input: ChangePasswordInput) =>
+      apiClient<{ updated: boolean }>("/api/auth/change-password", {
         method: "POST",
         body: input,
       }),
