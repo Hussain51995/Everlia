@@ -210,6 +210,20 @@ export function useGenerateArtwork() {
   });
 }
 
+export function useActiveMailProvider() {
+  const organizationId = useActiveOrgId();
+  return useQuery({
+    queryKey: [...cardKeys.all, "active-mail-provider", organizationId ?? "none"],
+    enabled: Boolean(organizationId),
+    queryFn: () =>
+      apiClient<{
+        slug: string;
+        environment: string;
+        previewNote: string | null;
+      }>("/api/mail/active-provider"),
+  });
+}
+
 export function useSendCard() {
   const queryClient = useQueryClient();
   const organizationId = useActiveOrgId();
@@ -222,6 +236,8 @@ export function useSendCard() {
           provider: string;
           providerMailId: string;
           providerStatus: string;
+          environment?: string;
+          simulated?: boolean;
         };
       }>(`/api/cards/${id}/send`, { method: "POST" }),
     onSuccess: (_data, id) => {
@@ -247,6 +263,11 @@ export function useCardStatus(id: string | null) {
         card: GreetingCard;
         latestTransaction: MailTransaction | null;
         transactions: MailTransaction[];
+        cost?: {
+          authorizationTotalCents: number | null;
+          costSemantics: string | null;
+          note: string;
+        };
       }>(`/api/cards/${id}/status`);
       return data;
     },

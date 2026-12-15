@@ -27,4 +27,11 @@ export {
   useInvalidatePropertyIntelligenceCache,
   usePropertyIntelligenceUsage,
 } from "@/hooks/admin/use-property-intelligence";
+export {
+  useMailProviderAdmin,
+  useSwitchMailProvider,
+  useThanksIoConnectionCheck,
+  useMailSubmissionReview,
+  useReconcileMailSubmission,
+} from "@/hooks/admin/use-mail-provider";
 export { adminKeys } from "@/hooks/admin/keys";

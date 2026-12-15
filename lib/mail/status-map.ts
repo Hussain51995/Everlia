@@ -14,6 +14,22 @@ const POSTGRID_STATUS_MAP: Record<string, GreetingCardStatus> = {
   cancelled: "draft",
 };
 
+const THANKS_IO_STATUS_MAP: Record<string, GreetingCardStatus> = {
+  reviewing: "processing",
+  processing: "processing",
+  printed: "processing",
+  paused: "processing",
+  fulfilled: "mailed",
+  shipped: "mailed",
+  in_transit: "mailed",
+  in_local_area: "mailed",
+  processed_for_delivery: "mailed",
+  returned_to_sender: "mailed",
+  delivered: "delivered",
+  cancelled: "submitted",
+  failed: "submitted",
+};
+
 const LOB_STATUS_MAP: Record<string, GreetingCardStatus> = {
   processed: "processing",
   rendered: "processing",
@@ -39,6 +55,10 @@ export function mapProviderStatus(
 
   if (providerSlug === "lob") {
     return LOB_STATUS_MAP[normalized] ?? "processing";
+  }
+
+  if (providerSlug === "thanksio") {
+    return THANKS_IO_STATUS_MAP[normalized] ?? "processing";
   }
 
   return "processing";

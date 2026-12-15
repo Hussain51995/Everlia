@@ -4,8 +4,10 @@ import {
   composePostcardArtwork,
   postcardPngsToPdf,
 } from "@/lib/artwork/compose";
-import { uploadCardArtwork } from "@/lib/artwork/export";
+import { uploadCardArtwork, uploadThanksIoArtwork } from "@/lib/artwork/export";
 import { getAppUrl } from "@/lib/app-url";
+import { getMailProvider } from "@/lib/mail/factory";
+import { renderThanksIoArtwork } from "@/lib/mail/thanksio-render";
 import type {
   DesignConfig,
   GreetingCard,
@@ -17,6 +19,7 @@ export type GenerateCardArtworkResult = {
   artwork: { frontUrl: string; backUrl: string; pdfUrl?: string };
   qrToken: string;
   respondUrl: string;
+  provider: string;
 };
 
 export async function generateCardArtwork(params: {
@@ -25,6 +28,7 @@ export async function generateCardArtwork(params: {
   defaultSenderName?: string;
 }): Promise<GenerateCardArtworkResult> {
   const admin = createAdminClient();
+  const { provider } = await getMailProvider();
 
   const { data: card, error } = await admin
     .from("greeting_cards")
@@ -87,30 +91,58 @@ export async function generateCardArtwork(params: {
     if (tokenError) throw new Error(tokenError.message);
   }
 
-  const { frontPng, backPng } = await composePostcardArtwork({
-    designConfig: template.design_config,
-    frontBackgroundUrl: template.front_background_url,
-    backBackgroundUrl: template.back_background_url,
-    fieldValues,
-    qrToken,
-    templateSlug: template.slug,
-  });
+  let frontUrl: string;
+  let backUrl: string;
+  let pdfUrl: string | undefined;
 
-  const pdf = await postcardPngsToPdf(frontPng, backPng);
-  const uploaded = await uploadCardArtwork({
-    organizationId: params.organizationId,
-    cardId: card.id,
-    frontPng,
-    backPng,
-    pdf,
-  });
+  if (provider.slug === "thanksio") {
+    const artwork = await renderThanksIoArtwork({
+      designConfig: template.design_config,
+      frontBackgroundUrl: template.front_background_url,
+      backBackgroundUrl: template.back_background_url,
+      fieldValues,
+      qrToken,
+      templateSlug: template.slug,
+      productionArtwork:
+        process.env.NODE_ENV === "production" ||
+        process.env.VERCEL_ENV === "production",
+    });
+    const uploaded = await uploadThanksIoArtwork({
+      organizationId: params.organizationId,
+      cardId: card.id,
+      frontPng: artwork.frontPng,
+      backPng: artwork.backPng,
+    });
+    frontUrl = uploaded.frontUrl;
+    backUrl = uploaded.backUrl;
+  } else {
+    const { frontPng, backPng } = await composePostcardArtwork({
+      designConfig: template.design_config,
+      frontBackgroundUrl: template.front_background_url,
+      backBackgroundUrl: template.back_background_url,
+      fieldValues,
+      qrToken,
+      templateSlug: template.slug,
+    });
+    const pdf = await postcardPngsToPdf(frontPng, backPng);
+    const uploaded = await uploadCardArtwork({
+      organizationId: params.organizationId,
+      cardId: card.id,
+      frontPng,
+      backPng,
+      pdf,
+    });
+    frontUrl = uploaded.frontUrl;
+    backUrl = uploaded.backUrl;
+    pdfUrl = uploaded.pdfUrl;
+  }
 
   const { data: updated, error: updateError } = await admin
     .from("greeting_cards")
     .update({
       field_values: fieldValues,
-      front_artwork_url: uploaded.frontUrl,
-      back_artwork_url: uploaded.backUrl,
+      front_artwork_url: frontUrl,
+      back_artwork_url: backUrl,
       status: "ready_to_send",
     })
     .eq("id", card.id)
@@ -124,11 +156,12 @@ export async function generateCardArtwork(params: {
   return {
     card: updated as GreetingCard,
     artwork: {
-      frontUrl: uploaded.frontUrl,
-      backUrl: uploaded.backUrl,
-      pdfUrl: uploaded.pdfUrl,
+      frontUrl,
+      backUrl,
+      pdfUrl,
     },
     qrToken,
     respondUrl: `${getAppUrl()}/respond/${qrToken}`,
+    provider: provider.slug,
   };
 }

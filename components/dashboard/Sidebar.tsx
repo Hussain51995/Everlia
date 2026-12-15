@@ -130,6 +130,12 @@ export function Sidebar({
             badge: "Admin" as string | null,
           },
           {
+            name: "Physical Mail",
+            href: "/dashboard/admin/mail",
+            icon: SendIcon,
+            badge: "Admin" as string | null,
+          },
+          {
             name: "Property Intelligence",
             href: "/dashboard/admin/property-intelligence",
             icon: ChartIcon,

@@ -1,11 +1,14 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { MailProviderService } from "@/lib/mail/interface";
 import { PostGridProvider } from "@/lib/mail/providers/postgrid";
+import { ThanksIoProvider } from "@/lib/mail/providers/thanksio";
 
-function createProviderBySlug(slug: string): MailProviderService {
+export function createMailProvider(slug: string): MailProviderService {
   switch (slug) {
     case "postgrid":
       return new PostGridProvider();
+    case "thanksio":
+      return new ThanksIoProvider();
     case "lob":
       throw new Error("Lob provider is not implemented yet");
     case "click2mail":
@@ -15,14 +18,21 @@ function createProviderBySlug(slug: string): MailProviderService {
   }
 }
 
+function environmentForSlug(slug: string): string {
+  if (slug === "thanksio") {
+    return process.env.THANKS_IO_MODE === "live" ? "live" : "test";
+  }
+  return process.env.POSTGRID_MODE === "live" ? "live" : "test";
+}
+
 export async function getMailProvider(
   forcedSlug?: string
 ): Promise<{ provider: MailProviderService; providerId: string | null; environment: string }> {
   if (forcedSlug) {
     return {
-      provider: createProviderBySlug(forcedSlug),
+      provider: createMailProvider(forcedSlug),
       providerId: null,
-      environment: process.env.POSTGRID_MODE === "live" ? "live" : "test",
+      environment: environmentForSlug(forcedSlug),
     };
   }
 
@@ -57,7 +67,7 @@ export async function getMailProvider(
 
     if (provider?.slug) {
       return {
-        provider: createProviderBySlug(provider.slug),
+        provider: createMailProvider(provider.slug),
         providerId: provider.id,
         environment: config?.environment ?? "test",
       };
@@ -67,9 +77,9 @@ export async function getMailProvider(
 
   const slug = process.env.MAIL_PROVIDER || "postgrid";
   return {
-    provider: createProviderBySlug(slug),
+    provider: createMailProvider(slug),
     providerId: null,
-    environment: process.env.POSTGRID_MODE === "live" ? "live" : "test",
+    environment: environmentForSlug(slug),
   };
 }
 
