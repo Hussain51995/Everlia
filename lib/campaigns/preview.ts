@@ -13,6 +13,9 @@ import type {
   OccasionMessageDefinition,
   OccasionMessageOverride,
 } from "@/lib/campaigns/messages";
+import { getMailProvider } from "@/lib/mail/factory";
+import { THANKS_POSTCARD_4X6 } from "@/lib/mail/thanksio-artwork";
+import { renderThanksIoArtwork } from "@/lib/mail/thanksio-render";
 
 export const CAMPAIGN_PREVIEW_QR_TOKEN = "campaign-preview";
 
@@ -33,6 +36,8 @@ export type CampaignArtworkPreviewInput = {
   fieldValues?: GreetingCardFieldValues;
   qrToken?: string;
   templateSlug?: string;
+  /** Optional force for tests; otherwise uses the active mail provider. */
+  providerSlug?: string;
 };
 
 export type CampaignArtworkPreviewResult = {
@@ -47,6 +52,9 @@ export type CampaignArtworkPreviewResult = {
   backPngBase64: string;
   pdfBase64?: string;
   qrToken: string;
+  provider: string;
+  width: number;
+  height: number;
 };
 
 function toBase64(buf: Buffer): string {
@@ -81,19 +89,47 @@ export async function generateCampaignArtworkPreview(
   }
 
   const qrToken = input.qrToken?.trim() || CAMPAIGN_PREVIEW_QR_TOKEN;
+  const { provider } = await getMailProvider(input.providerSlug);
+  const providerSlug = provider.slug;
 
-  const { frontPng, backPng } = await composePostcardArtwork({
-    designConfig: input.designConfig,
-    frontBackgroundUrl: input.frontBackgroundUrl,
-    backBackgroundUrl: input.backBackgroundUrl,
-    fieldValues,
-    qrToken,
-    templateSlug: input.templateSlug,
-  });
+  let frontPng: Buffer;
+  let backPng: Buffer;
+  let width: number;
+  let height: number;
+
+  if (providerSlug === "thanksio") {
+    // Sample preview is never production artwork (preview QR token / localhost OK).
+    const artwork = await renderThanksIoArtwork({
+      designConfig: input.designConfig,
+      frontBackgroundUrl: input.frontBackgroundUrl,
+      backBackgroundUrl: input.backBackgroundUrl,
+      fieldValues,
+      qrToken,
+      templateSlug: input.templateSlug,
+      productionArtwork: false,
+    });
+    frontPng = artwork.frontPng;
+    backPng = artwork.backPng;
+    width = THANKS_POSTCARD_4X6.widthPx;
+    height = THANKS_POSTCARD_4X6.heightPx;
+  } else {
+    const composed = await composePostcardArtwork({
+      designConfig: input.designConfig,
+      frontBackgroundUrl: input.frontBackgroundUrl,
+      backBackgroundUrl: input.backBackgroundUrl,
+      fieldValues,
+      qrToken,
+      templateSlug: input.templateSlug,
+    });
+    frontPng = composed.frontPng;
+    backPng = composed.backPng;
+    width = input.designConfig?.width ?? 1800;
+    height = input.designConfig?.height ?? 1200;
+  }
 
   let pdf: Buffer | undefined;
   let pdfBase64: string | undefined;
-  if (input.includePdf) {
+  if (input.includePdf && providerSlug !== "thanksio") {
     pdf = await postcardPngsToPdf(frontPng, backPng);
     pdfBase64 = toBase64(pdf);
   }
@@ -110,5 +146,8 @@ export async function generateCampaignArtworkPreview(
     backPngBase64: toBase64(backPng),
     pdfBase64,
     qrToken,
+    provider: providerSlug,
+    width,
+    height,
   };
 }
