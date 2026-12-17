@@ -133,20 +133,62 @@ function toPostGridContact(address: MailAddress) {
   };
 }
 
+export class PostGridRequestError extends Error {
+  readonly status: number | null;
+  readonly uncertain: boolean;
+  readonly providerMailId: string | null;
+
+  constructor(
+    message: string,
+    options: {
+      status: number | null;
+      uncertain: boolean;
+      providerMailId?: string | null;
+    }
+  ) {
+    super(message);
+    this.name = "PostGridRequestError";
+    this.status = options.status;
+    this.uncertain = options.uncertain;
+    this.providerMailId = options.providerMailId ?? null;
+  }
+}
+
+export function buildPostGridPostcardBody(input: SendCardInput) {
+  return {
+    to: toPostGridContact(input.to),
+    from: toPostGridContact(input.from),
+    pdf: input.pdfUrl,
+    size: input.size ?? "6x4",
+    description: input.description,
+    metadata: input.metadata,
+  };
+}
+
 async function postgridFetch<T>(
   path: string,
   init?: RequestInit
 ): Promise<T> {
-  const response = await fetch(`${POSTGRID_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": getApiKey(),
-      ...(init?.headers ?? {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${POSTGRID_BASE}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": getApiKey(),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    const sending = (init?.method ?? "GET").toUpperCase() === "POST" && path === "/postcards";
+    throw new PostGridRequestError("PostGrid did not respond", {
+      status: null,
+      uncertain: sending,
+    });
+  }
 
   const json = (await response.json().catch(() => ({}))) as {
+    id?: string;
     error?: { message?: string };
     message?: string;
   } & T;
@@ -156,7 +198,18 @@ async function postgridFetch<T>(
       json.error?.message ||
       json.message ||
       `PostGrid request failed (${response.status})`;
-    throw new Error(message);
+    const providerMailId = typeof json.id === "string" && json.id.trim() ? json.id.trim() : null;
+    const sending = (init?.method ?? "GET").toUpperCase() === "POST" && path === "/postcards";
+    const uncertain =
+      sending &&
+      (providerMailId !== null ||
+        response.status === 408 ||
+        response.status >= 500);
+    throw new PostGridRequestError(message, {
+      status: response.status,
+      uncertain,
+      providerMailId,
+    });
   }
 
   return json as T;
@@ -172,14 +225,7 @@ export class PostGridProvider implements MailProviderService {
   readonly slug = "postgrid";
 
   async sendCard(input: SendCardInput): Promise<SendCardResult> {
-    const body = {
-      to: toPostGridContact(input.to),
-      from: toPostGridContact(input.from),
-      pdf: input.pdfUrl,
-      size: input.size ?? "6x4",
-      description: input.description,
-      metadata: input.metadata,
-    };
+    const body = buildPostGridPostcardBody(input);
 
     const result = await postgridFetch<PostGridPostcard>("/postcards", {
       method: "POST",

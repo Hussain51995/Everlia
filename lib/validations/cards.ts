@@ -53,10 +53,22 @@ export const cardResponseSubmitSchema = z.object({
 });
 
 export const mailProviderConfigUpdateSchema = z.object({
-  provider_slug: z.enum(["postgrid", "lob", "click2mail"]),
+  provider_slug: z.enum(["postgrid", "thanksio", "lob", "click2mail"]),
   environment: z.enum(["test", "live"]),
   settings: z.record(z.string(), z.unknown()).optional().default({}),
 });
+
+export const mailProviderSwitchSchema = z.object({
+  provider_slug: z.enum(["postgrid", "thanksio"]),
+});
+
+export const mailSubmissionReconcileSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("refresh_status") }),
+  z.object({
+    action: z.literal("attach_order"),
+    providerMailId: z.string().trim().min(1).max(80),
+  }),
+]);
 
 export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
 export type CustomerUpdateInput = z.infer<typeof customerUpdateSchema>;
@@ -65,4 +77,8 @@ export type GreetingCardUpdateInput = z.infer<typeof greetingCardUpdateSchema>;
 export type CardResponseSubmitInput = z.infer<typeof cardResponseSubmitSchema>;
 export type MailProviderConfigUpdateInput = z.infer<
   typeof mailProviderConfigUpdateSchema
+>;
+export type MailProviderSwitchInput = z.infer<typeof mailProviderSwitchSchema>;
+export type MailSubmissionReconcileInput = z.infer<
+  typeof mailSubmissionReconcileSchema
 >;

@@ -20,6 +20,7 @@ import { recordUsageEvent, refreshCampaignUsageProfile } from "@/lib/campaigns/u
 import { materializeGreetingCard } from "@/lib/cards/materialize";
 import { generateCardArtwork } from "@/lib/cards/generate-artwork";
 import { submitCardMail } from "@/lib/cards/submit-mail";
+import { isUnsafeMailRetry } from "@/lib/mail/submission-guard";
 import type { CampaignMailing, CampaignMailingMode } from "@/lib/types/campaigns";
 import type { DesignConfig, GreetingCardFieldValues } from "@/lib/types/cards";
 
@@ -480,7 +481,7 @@ export async function processClaimedMailing(
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Mailing processing failed";
-    return failOrRetry(mailing, message, true, mailingMode);
+    return failOrRetry(mailing, message, !isUnsafeMailRetry(error), mailingMode);
   }
 }
 

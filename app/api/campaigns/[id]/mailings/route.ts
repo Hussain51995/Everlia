@@ -1,6 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { apiError, apiSuccess } from "@/lib/api/response";
 import { requireActiveOrganization } from "@/lib/cards/require-org";
+import { presentCardArtworkUrls } from "@/lib/storage/present-card-artwork";
+import { isArtworkPrivateStorageEnabled } from "@/lib/storage/signed-url";
 import type { CampaignMailing } from "@/lib/types/campaigns";
 
 type Params = { params: { id: string } };
@@ -75,7 +78,48 @@ export async function GET(request: Request, { params }: Params) {
       return apiError({ code: "MAILINGS_ERROR", message: error.message }, 500);
     }
 
-    return apiSuccess({ mailings: (data ?? []) as CampaignMailing[] });
+    const mailings = (data ?? []) as CampaignMailing[];
+    if (!isArtworkPrivateStorageEnabled()) {
+      return apiSuccess({ mailings });
+    }
+
+    const admin = createAdminClient();
+    const actor = {
+      userId: ctx.user.id,
+      organizationId: ctx.organizationId,
+      isPlatformAdmin: false,
+    };
+    const presented = await Promise.all(
+      mailings.map(async (mailing) => {
+        const card = mailing.greeting_card as
+          | {
+              id?: string;
+              front_artwork_url?: string | null;
+              back_artwork_url?: string | null;
+            }
+          | null
+          | undefined;
+        if (!card?.id) return mailing;
+        const artwork = await presentCardArtworkUrls({
+          admin,
+          actor,
+          organizationId: ctx.organizationId,
+          cardId: card.id,
+          frontArtworkUrl: card.front_artwork_url ?? null,
+          backArtworkUrl: card.back_artwork_url ?? null,
+        });
+        return {
+          ...mailing,
+          greeting_card: {
+            ...card,
+            front_artwork_url: artwork.frontUrl,
+            back_artwork_url: artwork.backUrl,
+          },
+        };
+      })
+    );
+
+    return apiSuccess({ mailings: presented });
   } catch (error) {
     return apiError(
       {

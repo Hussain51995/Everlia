@@ -185,9 +185,10 @@ export async function POST(request: Request) {
         backPngBase64: preview.backPngBase64,
         pdfBase64: preview.pdfBase64 ?? null,
         contentType: "image/png",
-        width: (template.design_config as DesignConfig)?.width ?? 1800,
-        height: (template.design_config as DesignConfig)?.height ?? 1200,
+        width: preview.width,
+        height: preview.height,
       },
+      provider: preview.provider,
       qrToken: preview.qrToken,
       mailingSubmitted: false,
     });

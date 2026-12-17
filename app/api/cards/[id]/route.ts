@@ -9,6 +9,7 @@ import { requireActiveOrganization } from "@/lib/cards/require-org";
 import { greetingCardUpdateSchema } from "@/lib/validations/cards";
 import { firstZodError } from "@/lib/validations/errors";
 import { getAppUrl } from "@/lib/app-url";
+import { presentCardArtworkUrls } from "@/lib/storage/present-card-artwork";
 import type { GreetingCard } from "@/lib/types/cards";
 
 type Params = { params: { id: string } };
@@ -54,9 +55,30 @@ export async function GET(_request: Request, { params }: Params) {
       .maybeSingle();
 
     const qrToken = qr?.token ?? null;
+    const card = data as GreetingCard;
+    const presented = await presentCardArtworkUrls({
+      admin,
+      actor: {
+        userId: ctx.user.id,
+        organizationId: ctx.organizationId,
+        isPlatformAdmin: false,
+      },
+      organizationId: ctx.organizationId,
+      cardId: card.id,
+      frontArtworkUrl: card.front_artwork_url,
+      backArtworkUrl: card.back_artwork_url,
+    });
 
     return apiSuccess({
-      card: data as GreetingCard,
+      card: {
+        ...card,
+        front_artwork_url: presented.frontUrl,
+        back_artwork_url: presented.backUrl,
+      },
+      artworkAccess: {
+        mode: presented.mode,
+        expiresInSeconds: presented.expiresInSeconds,
+      },
       qrToken,
       respondUrl: respondUrlForToken(qrToken),
     });

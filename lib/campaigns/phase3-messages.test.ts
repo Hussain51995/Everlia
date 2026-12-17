@@ -388,12 +388,15 @@ describe("Phase 3 reuse / manual card safety", () => {
     expect(src).not.toContain('.from("greeting_cards")');
   });
 
-  it("CODE_REVIEW_PASS: artwork compose remains the shared renderer", () => {
+  it("CODE_REVIEW_PASS: artwork preview follows active mail provider", () => {
     const preview = readRepo("lib/campaigns/preview.ts");
     expect(preview).toContain("composePostcardArtwork");
+    expect(preview).toContain("renderThanksIoArtwork");
+    expect(preview).toContain("getMailProvider");
     expect(preview).toContain("postcardPngsToPdf");
     const helper = readRepo("lib/cards/generate-artwork.ts");
     expect(helper).toContain("composePostcardArtwork");
+    expect(helper).toContain("renderThanksIoArtwork");
     const artworkRoute = readRepo("app/api/cards/[id]/artwork/route.ts");
     expect(artworkRoute).toContain("generateCardArtwork");
   });

@@ -3,12 +3,19 @@ import type { ApiResponse } from "@/lib/types/auth";
 export class ApiClientError extends Error {
   code: string;
   status: number;
+  details: Record<string, unknown> | null;
 
-  constructor(message: string, code: string, status: number) {
+  constructor(
+    message: string,
+    code: string,
+    status: number,
+    details: Record<string, unknown> | null = null
+  ) {
     super(message);
     this.name = "ApiClientError";
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -46,7 +53,8 @@ export async function apiClient<T>(
     throw new ApiClientError(
       payload.error.message,
       payload.error.code,
-      response.status
+      response.status,
+      payload.error.details ?? null
     );
   }
 
@@ -71,7 +79,8 @@ export async function apiUpload<T>(
     throw new ApiClientError(
       payload.error.message,
       payload.error.code,
-      response.status
+      response.status,
+      payload.error.details ?? null
     );
   }
 

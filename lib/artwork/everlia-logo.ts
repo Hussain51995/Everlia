@@ -2,6 +2,7 @@ import sharp, { type OverlayOptions } from "sharp";
 import type { Font } from "opentype.js";
 import { getAppUrl } from "@/lib/app-url";
 import { poweredByInkColor } from "@/lib/artwork/ink-color";
+import { opentypePathToSvgD } from "@/lib/artwork/opentype-svg-path";
 
 export { poweredByInkColor } from "@/lib/artwork/ink-color";
 
@@ -82,8 +83,12 @@ function textPaths(
   let cursor = x;
   const parts: string[] = [];
   for (const char of text) {
-    const d = font.getPath(char, cursor, y, fontSize).toPathData(2);
-    if (d) parts.push(`<path d="${d}" fill="${fill}"/>`);
+    const d = opentypePathToSvgD(font.getPath(char, 0, 0, fontSize), 2);
+    if (d) {
+      parts.push(
+        `<path d="${d}" fill="${fill}" transform="translate(${cursor} ${y})"/>`
+      );
+    }
     cursor += font.getAdvanceWidth(char, fontSize) + letterSpacing;
   }
   return parts.join("");
@@ -212,7 +217,13 @@ export async function renderPoweredByEverliaPng(
   const rightWidth = Math.round(font.getAdvanceWidth(rightLabel, fontSize));
   const totalWidth = leftWidth + gap + markSize + gap + rightWidth;
   const startX = Math.max(0, Math.round((width - totalWidth) / 2));
-  const baseline = Math.round(height * 0.64);
+  const sample = font.getPath("y", 0, 0, fontSize).getBoundingBox();
+  const ascent = Math.max(0, -sample.y1);
+  const descent = Math.max(0, sample.y2);
+  const baseline = Math.min(
+    height - Math.ceil(descent) - 2,
+    Math.max(Math.ceil(ascent) + 2, Math.round((height + ascent - descent) / 2))
+  );
   const markTop = Math.round((height - markSize) / 2);
   const markLeft = startX + leftWidth + gap;
 
