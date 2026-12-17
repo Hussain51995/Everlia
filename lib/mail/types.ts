@@ -14,6 +14,9 @@ export type MailAddress = {
 
 export type SendCardInput = {
   pdfUrl: string;
+  frontImageUrl?: string;
+  backImageUrl?: string;
+  message?: string;
   to: MailAddress;
   from: MailAddress;
   size?: "6x4" | "9x6" | "11x6";

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   apiError,
   apiSuccess,
@@ -7,6 +8,8 @@ import {
 import { requireActiveOrganization } from "@/lib/cards/require-org";
 import { greetingCardCreateSchema } from "@/lib/validations/cards";
 import { firstZodError } from "@/lib/validations/errors";
+import { presentCardArtworkUrls } from "@/lib/storage/present-card-artwork";
+import { isArtworkPrivateStorageEnabled } from "@/lib/storage/signed-url";
 import type { GreetingCard } from "@/lib/types/cards";
 
 export async function GET() {
@@ -44,7 +47,36 @@ export async function GET() {
       return apiError({ code: "CARDS_ERROR", message: error.message }, 500);
     }
 
-    return apiSuccess({ cards: (data ?? []) as GreetingCard[] });
+    const cards = (data ?? []) as GreetingCard[];
+    if (!isArtworkPrivateStorageEnabled() || cards.length === 0) {
+      return apiSuccess({ cards });
+    }
+
+    const admin = createAdminClient();
+    const actor = {
+      userId: ctx.user.id,
+      organizationId: ctx.organizationId,
+      isPlatformAdmin: false,
+    };
+    const presented = await Promise.all(
+      cards.map(async (card) => {
+        const artwork = await presentCardArtworkUrls({
+          admin,
+          actor,
+          organizationId: ctx.organizationId,
+          cardId: card.id,
+          frontArtworkUrl: card.front_artwork_url,
+          backArtworkUrl: card.back_artwork_url,
+        });
+        return {
+          ...card,
+          front_artwork_url: artwork.frontUrl,
+          back_artwork_url: artwork.backUrl,
+        };
+      })
+    );
+
+    return apiSuccess({ cards: presented });
   } catch (error) {
     return apiError(
       {

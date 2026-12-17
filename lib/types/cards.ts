@@ -49,6 +49,7 @@ export type DesignField = {
   lineHeight?: number;
   fontFamily?: string;
   fontStyle?: "normal" | "italic";
+  textWrap?: "words" | "unbroken";
 };
 
 export type BackChromeColors = {
@@ -210,6 +211,7 @@ export type MailTransaction = {
   response_payload?: Record<string, unknown> | null;
   created_at?: string;
   updated_at?: string;
+  provider?: Pick<MailProvider, "id" | "slug" | "name"> | null;
 };
 
 export type OrganizationBranding = {

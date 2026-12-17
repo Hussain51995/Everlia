@@ -19,4 +19,7 @@ export const adminKeys = {
     [...adminKeys.all, "property-intelligence", "usage"] as const,
   propertyIntelligenceRedisStatus: () =>
     [...adminKeys.all, "property-intelligence", "redis-status"] as const,
+  mailProvider: () => [...adminKeys.all, "mail-provider"] as const,
+  mailSubmissions: (query?: string) =>
+    [...adminKeys.all, "mail-submissions", query ?? ""] as const,
 };

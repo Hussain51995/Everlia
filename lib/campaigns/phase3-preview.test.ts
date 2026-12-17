@@ -69,6 +69,7 @@ describe("Phase 3 artwork preview (compose reuse)", () => {
         occasionSlug: c.occasionSlug,
         milestone: c.milestone,
         includePdf: false,
+        providerSlug: "postgrid",
       });
 
       expect(preview.frontPng.length).toBeGreaterThan(1000);
@@ -77,7 +78,31 @@ describe("Phase 3 artwork preview (compose reuse)", () => {
       expect(preview.fieldValues.customer_name?.length).toBeGreaterThan(0);
       expect(preview.fieldValues.personal_message?.length).toBeGreaterThan(0);
       expect(preview.qrToken).toBe("campaign-preview");
+      expect(preview.provider).toBe("postgrid");
+      expect(preview.width).toBe(1800);
+      expect(preview.height).toBe(1200);
     }
+  }, 60_000);
+
+  it("INTEGRATION_PASS: Thanks.io sample preview uses Approach A+ canvas", async () => {
+    const designConfig = defaultDesignConfig(frontFields, backFields);
+    const preview = await generateCampaignArtworkPreview({
+      designConfig,
+      frontBackgroundUrl: "/templates/design-1/front.png",
+      backBackgroundUrl: "/templates/design-1/back.png",
+      customer: { first_name: "Alex", last_name: "Rivera" },
+      sender: { first_name: "Pat", last_name: "Lee" },
+      occasionSlug: "birthday",
+      includePdf: false,
+      providerSlug: "thanksio",
+    });
+
+    expect(preview.provider).toBe("thanksio");
+    expect(preview.width).toBe(1875);
+    expect(preview.height).toBe(1275);
+    expect(preview.frontPng.length).toBeGreaterThan(1000);
+    expect(preview.backPng.length).toBeGreaterThan(1000);
+    expect(preview.pdfBase64).toBeUndefined();
   }, 60_000);
 
   it("INTEGRATION_PASS: missing-data customer still renders artwork", async () => {
@@ -88,6 +113,7 @@ describe("Phase 3 artwork preview (compose reuse)", () => {
       backBackgroundUrl: "/templates/design-1/back.png",
       customer: { first_name: "", last_name: "" },
       occasionSlug: "birthday",
+      providerSlug: "postgrid",
     });
     expect(preview.frontPng.length).toBeGreaterThan(1000);
     expect(preview.greeting).toBe("Happy Birthday!");
@@ -105,6 +131,7 @@ describe("Phase 3 artwork preview (compose reuse)", () => {
         personal_message: "Manual message unchanged",
         sender_name: "Manual Sender",
       },
+      providerSlug: "postgrid",
     });
     expect(preview.fieldValues.customer_name).toBe("Manual Card Name");
     expect(preview.fieldValues.personal_message).toBe(

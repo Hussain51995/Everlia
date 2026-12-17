@@ -30,6 +30,7 @@ import {
   isEverliaBrandLogoUrl,
   renderPoweredByEverliaPng,
 } from "@/lib/artwork/everlia-logo";
+import { opentypePathToSvgD } from "@/lib/artwork/opentype-svg-path";
 import { getAppUrl } from "@/lib/app-url";
 
 type OpenTypeParse = (buffer: ArrayBuffer) => Font;
@@ -282,6 +283,134 @@ function wrapTextByWidth(
   return clipped;
 }
 
+function wrapUnbroken(
+  font: Font,
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  maxLines: number,
+  letterSpacing = 0
+): { lines: string[]; truncated: boolean } {
+  let rest = text.trim();
+  const lines: string[] = [];
+
+  while (rest.length > 0 && lines.length < maxLines) {
+    if (measureTextWidth(font, rest, fontSize, letterSpacing) <= maxWidth) {
+      lines.push(rest);
+      rest = "";
+      break;
+    }
+
+    let lo = 1;
+    let hi = rest.length;
+    let best = 1;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (
+        measureTextWidth(font, rest.slice(0, mid), fontSize, letterSpacing) <=
+        maxWidth
+      ) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    let cut = best;
+    if (lines.length < maxLines - 1) {
+      const window = rest.slice(0, best);
+      const breaks = ["@", "/", ".", "-"]
+        .map((mark) => window.lastIndexOf(mark))
+        .filter((index) => index > 0);
+      const preferred = breaks.length > 0 ? Math.max(...breaks) : -1;
+      if (preferred > 0) {
+        cut = window[preferred] === "@" ? preferred : preferred + 1;
+      }
+    }
+
+    lines.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+
+  const truncated = rest.length > 0;
+  if (truncated && lines.length > 0) {
+    const last = lines.length - 1;
+    lines[last] = ellipsizeToWidth(
+      font,
+      lines[last]!,
+      fontSize,
+      maxWidth,
+      letterSpacing
+    );
+  }
+
+  return { lines, truncated };
+}
+
+export type MeasuredCardText = {
+  lines: string[];
+  width: number;
+  lineHeight: number;
+  height: number;
+  truncated: boolean;
+};
+
+export async function measureCardText(options: {
+  text: string;
+  fontSize: number;
+  maxWidth: number;
+  maxLines: number;
+  bold?: boolean;
+  lineHeight?: number;
+  unbroken?: boolean;
+}): Promise<MeasuredCardText> {
+  const font = await getBundledFont(
+    options.bold ? "noto-sans-bold" : "noto-sans-regular"
+  );
+  const lineHeight = options.fontSize * (options.lineHeight ?? 1.25);
+  const reported = options.unbroken
+    ? wrapUnbroken(
+        font,
+        options.text,
+        options.fontSize,
+        options.maxWidth,
+        options.maxLines
+      )
+    : (() => {
+        const lines = wrapTextByWidth(
+          font,
+          options.text,
+          options.fontSize,
+          options.maxWidth,
+          options.maxLines
+        );
+        const source = options.text.trim().replace(/\s+/g, " ");
+        const reconstructed = lines
+          .join(" ")
+          .replace(/…/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        return {
+          lines,
+          truncated: lines.some((line) => line.includes("…")) || reconstructed !== source,
+        };
+      })();
+
+  const width =
+    reported.lines.reduce((max, line) => {
+      return Math.max(max, measureTextWidth(font, line, options.fontSize));
+    }, 0) || 0;
+
+  return {
+    lines: reported.lines,
+    width: Math.ceil(width),
+    lineHeight,
+    height: Math.ceil(reported.lines.length * lineHeight),
+    truncated: reported.truncated,
+  };
+}
+
 async function fetchBuffer(url: string): Promise<Buffer> {
   const fs = await import("fs/promises");
   const path = await import("path");
@@ -362,14 +491,24 @@ function prepareTextLayout(
 
   const displayValue =
     field.textTransform === "uppercase" ? value.toUpperCase() : value;
-  const wrapped = wrapTextByWidth(
-    font,
-    displayValue,
-    fontSize,
-    boxWidth,
-    maxLines,
-    letterSpacing
-  );
+  const wrapped =
+    field.textWrap === "unbroken"
+      ? wrapUnbroken(
+          font,
+          displayValue,
+          fontSize,
+          boxWidth,
+          maxLines,
+          letterSpacing
+        ).lines
+      : wrapTextByWidth(
+          font,
+          displayValue,
+          fontSize,
+          boxWidth,
+          maxLines,
+          letterSpacing
+        );
 
   const lines = wrapped.map((text, index) => {
     const lineWidth = measureTextWidth(font, text, fontSize, letterSpacing);
@@ -405,16 +544,20 @@ async function renderTextWithGlyphPaths(
   for (const line of layout.lines) {
     let cursor = line.x;
     for (const char of line.text) {
-      const d = layout.font
-        .getPath(char, cursor, line.baselineY, layout.fontSize)
-        .toPathData(3);
+      // Origin path + translate avoids opentype toPathData NaN at absolute offsets.
+      const d = opentypePathToSvgD(
+        layout.font.getPath(char, 0, 0, layout.fontSize)
+      );
       if (d) {
+        const transform = `translate(${cursor} ${line.baselineY})`;
         if (layout.needsShadow) {
           pathNodes.push(
-            `<path d="${d}" fill="${layout.shadowColor}" transform="translate(0 2)"/>`
+            `<path d="${d}" fill="${layout.shadowColor}" transform="translate(${cursor} ${line.baselineY + 2})"/>`
           );
         }
-        pathNodes.push(`<path d="${d}" fill="${layout.color}"/>`);
+        pathNodes.push(
+          `<path d="${d}" fill="${layout.color}" transform="${transform}"/>`
+        );
       }
       cursor +=
         layout.font.getAdvanceWidth(char, layout.fontSize) +
@@ -455,12 +598,13 @@ async function rasterizeGlyphPng(
   if (!png) {
     const ox = -bb.x1 + pad;
     const oy = -bb.y1 + pad;
-    const d = font.getPath(char, ox, oy, fontSize).toPathData(3);
+    // Never call toPathData at a non-origin offset — that is the NaN path bug.
+    const d = opentypePathToSvgD(path);
     if (!d) {
       return { png: Buffer.alloc(0), x1: 0, y1: 0, advance };
     }
     const gsvg = Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${gw}" height="${gh}"><path d="${d}" fill="${color}"/></svg>`
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${gw}" height="${gh}"><path d="${d}" fill="${color}" transform="translate(${ox} ${oy})"/></svg>`
     );
     png = await sharp(gsvg).png().toBuffer();
     glyphPngCache.set(cacheKey, png);
@@ -686,6 +830,16 @@ async function contactIconBadge(
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
+export type ComposeLayoutOptions = {
+  contactIconLeftOfField?: boolean;
+  contactIconSize?: number;
+  contactIconCenterOnTextBlock?: boolean;
+  drawOrganizationLineAsText?: boolean;
+  drawSenderNameAsText?: boolean;
+  preserveFieldPositions?: boolean;
+  poweredBy?: { x: number; y: number; width: number; height: number } | null;
+};
+
 async function composeSide(options: {
   backgroundUrl: string;
   fields: DesignField[];
@@ -695,6 +849,7 @@ async function composeSide(options: {
   height: number;
   backChrome?: BackChromeColors;
   textShadowColor?: string;
+  layout?: ComposeLayoutOptions;
 }): Promise<Buffer> {
   const {
     backgroundUrl,
@@ -705,6 +860,7 @@ async function composeSide(options: {
     height,
     backChrome,
     textShadowColor,
+    layout,
   } = options;
   const background = await fetchBuffer(backgroundUrl);
   const contactTextColor =
@@ -728,8 +884,12 @@ async function composeSide(options: {
 
   for (const field of fields) {
     if (field.type === "text") {
-      if (field.key === "organization_line") continue;
-      if (field.key === "sender_name") continue;
+      if (field.key === "organization_line" && !layout?.drawOrganizationLineAsText) {
+        continue;
+      }
+      if (field.key === "sender_name" && !layout?.drawSenderNameAsText) {
+        continue;
+      }
       const value = values[field.key]?.trim();
       if (!value) continue;
 
@@ -739,7 +899,7 @@ async function composeSide(options: {
         field.key === "website";
 
       let textField = field;
-      if (!hasHeadshot && isDetail) {
+      if (!hasHeadshot && isDetail && !layout?.preserveFieldPositions) {
         textField = {
           ...field,
           x: SENDER_CONTACT_LAYOUT.x,
@@ -747,14 +907,18 @@ async function composeSide(options: {
         };
       }
 
-      if (hasHeadshot && isDetail) {
+      if (isDetail && (hasHeadshot || layout?.contactIconLeftOfField)) {
         const kind: ContactIconKind =
           field.key === "phone"
             ? "phone"
             : field.key === "email_address"
               ? "email"
               : "website";
-        const iconSize = SENDER_CONTACT_LAYOUT.iconSize;
+        const iconSize = layout?.contactIconSize ?? SENDER_CONTACT_LAYOUT.iconSize;
+        const iconGap = SENDER_CONTACT_LAYOUT.iconGap;
+        const iconLeft = layout?.contactIconLeftOfField
+          ? Math.round(textField.x - iconSize - iconGap)
+          : Math.round(SENDER_CONTACT_LAYOUT.iconX);
         try {
           const icon = await contactIconBadge(
             kind,
@@ -762,17 +926,26 @@ async function composeSide(options: {
             iconBackground,
             iconForeground
           );
+          const fontSize =
+            field.fontSize ?? SENDER_CONTACT_LAYOUT.detailFontSize;
+          let iconTop =
+            field.y + Math.round((fontSize - iconSize) / 2);
+          if (layout?.contactIconCenterOnTextBlock) {
+            const measured = await measureCardText({
+              text: value,
+              fontSize,
+              maxWidth: textField.width ?? width - textField.x,
+              maxLines: textField.maxLines ?? 3,
+              lineHeight: textField.lineHeight ?? 1.25,
+              unbroken: textField.textWrap === "unbroken",
+            });
+            iconTop =
+              field.y + Math.round((measured.height - iconSize) / 2);
+          }
           composites.push({
             input: icon,
-            top: Math.round(
-              field.y +
-                Math.round(
-                  ((field.fontSize ?? SENDER_CONTACT_LAYOUT.detailFontSize) -
-                    iconSize) /
-                    2
-                )
-            ),
-            left: Math.round(SENDER_CONTACT_LAYOUT.iconX),
+            top: Math.round(iconTop),
+            left: iconLeft,
           });
         } catch {
         }
@@ -854,7 +1027,7 @@ async function composeSide(options: {
           }
         }
 
-        if (senderName) {
+        if (senderName && !layout?.drawSenderNameAsText) {
           const textField: DesignField = {
             key: "sender_name",
             type: "text",
@@ -887,6 +1060,7 @@ async function composeSide(options: {
         const logoUrl = imageUrl?.trim() ?? "";
         const orgLine = values.organization_line?.trim() ?? "";
         const hasLogo = Boolean(logoUrl && !isEverliaBrandLogoUrl(logoUrl));
+        if (!hasLogo && layout?.drawOrganizationLineAsText) continue;
         if (!hasLogo && !orgLine) continue;
 
         let textX = field.x;
@@ -910,7 +1084,7 @@ async function composeSide(options: {
           }
         }
 
-        if (orgLine) {
+        if (orgLine && !layout?.drawOrganizationLineAsText) {
           const lineField =
             fields.find(
               (f) => f.key === "organization_line" && f.type === "text"
@@ -996,11 +1170,11 @@ async function composeSide(options: {
   }
 
   const isBackSide = fields.some((f) => f.type === "qr" || f.key === "qr_code");
-  if (isBackSide) {
-    const left = Math.round(POWERED_BY_LAYOUT.x);
-    const top = Math.round(POWERED_BY_LAYOUT.y);
-    const stripW = POWERED_BY_LAYOUT.width;
-    const stripH = POWERED_BY_LAYOUT.height;
+  if (isBackSide && layout?.poweredBy !== null) {
+    const left = Math.round(layout?.poweredBy?.x ?? POWERED_BY_LAYOUT.x);
+    const top = Math.round(layout?.poweredBy?.y ?? POWERED_BY_LAYOUT.y);
+    const stripW = layout?.poweredBy?.width ?? POWERED_BY_LAYOUT.width;
+    const stripH = layout?.poweredBy?.height ?? POWERED_BY_LAYOUT.height;
 
     let backdropPlate: Buffer | undefined;
     try {
@@ -1039,6 +1213,8 @@ export async function composePostcardArtwork(options: {
   fieldValues: GreetingCardFieldValues;
   qrToken: string;
   templateSlug?: string;
+  backFields?: DesignField[];
+  layout?: ComposeLayoutOptions;
 }): Promise<{ frontPng: Buffer; backPng: Buffer }> {
   const {
     designConfig,
@@ -1059,9 +1235,15 @@ export async function composePostcardArtwork(options: {
     designConfig.front.fields,
     templateSlug
   );
-  const backFields = normalizeBackQrFields(
-    applySlugBackFieldColors(designConfig.back.fields, templateSlug)
+  const coloredBack = applySlugBackFieldColors(
+    designConfig.back.fields,
+    templateSlug
   );
+  const backFields = options.backFields
+    ? options.backFields
+    : options.layout?.preserveFieldPositions
+      ? coloredBack
+      : normalizeBackQrFields(coloredBack);
 
   const [frontPng, backPng] = await Promise.all([
     composeSide({
@@ -1082,6 +1264,7 @@ export async function composePostcardArtwork(options: {
       height,
       backChrome,
       textShadowColor,
+      layout: options.layout,
     }),
   ]);
 

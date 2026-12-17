@@ -178,6 +178,7 @@ export type DiscoverableOrganization = {
 export type ApiErrorBody = {
   code: string;
   message: string;
+  details?: Record<string, unknown>;
 };
 
 export type ApiSuccessResponse<T> = {
